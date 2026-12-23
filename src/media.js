@@ -157,6 +157,16 @@ async function exportar(proj, video, c, out, tmp, job) {
   if (cover && fw >= W && fh >= H) {
     const cw = Math.min(w, W / k), ch = Math.min(h, H / k);
     g += `,crop=${f(cw)}:${f(ch)}:${f((w - cw) * x)}:${f((h - ch) * y)},scale=${W}:${H}:flags=lanczos,setsar=1[v0]`;
+  } else if (c.mode === 'split') {
+    // Tela dividida: recorta duas partes do mesmo vídeo e junta (em cima/embaixo; no 16:9, lado a lado).
+    const lado = W > H, pw = lado ? W / 2 : W, ph = lado ? H : H / 2;
+    const parte = q => {
+      const qx = num(q?.x, 0, 1), qy = num(q?.y, 0, 1), K = Math.max(pw / w, ph / h) * num(q?.zoom, 1, 6), cw = Math.min(w, pw / K), ch = Math.min(h, ph / K);
+      return `crop=${f(cw)}:${f(ch)}:${f((w - cw) * qx)}:${f((h - ch) * qy)},scale=${pw}:${ph}:flags=lanczos,setsar=1`;
+    };
+    g += `,split[a][b];[a]${parte(c.split?.a)}[pa];[b]${parte(c.split?.b)}[pb];[pa][pb]${lado ? 'hstack' : 'vstack'}`;
+    if (c.split.line) g += lado ? `,drawbox=x=${W / 2 - 4}:y=0:w=8:h=${H}:color=white:t=fill` : `,drawbox=x=0:y=${H / 2 - 4}:w=${W}:h=8:color=white:t=fill`;
+    g += '[v0]';
   } else if (c.mode === 'blur') {
     const s = 4, bw = Math.round(W / s / 2) * 2, bh = Math.round(H / s / 2) * 2;
     g += `,split[a][b];[a]scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},gblur=sigma=${f(W / s / 28)},colorchannelmixer=rr=0.8:gg=0.8:bb=0.8,scale=${W}:${H},setsar=1[bg];[b]scale=${fw}:${fh}:flags=lanczos[fg];[bg][fg]overlay=${px}:${py}[v0]`;

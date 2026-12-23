@@ -14,6 +14,7 @@ Na primeira exportação o programa pergunta onde salvar e grava a pasta. Para m
 - **Qualidade:** cada opção baixa um modelo uma única vez: Rápida (cerca de 80 MB), Precisa (250 MB), Máxima (760 MB, a melhor e a mais lenta).
 - **Idioma da legenda:** traduz para português, inglês, espanhol, francês, italiano ou alemão. O tradutor baixa cerca de 630 MB uma única vez. Confira a tradução na aba Texto.
 - **Achar cortes:** procura perguntas, frases de gancho, palavras fortes e fala animada. A nota só ordena as sugestões; não prevê visualizações.
+- **Tela dividida:** aba Quadro > Preenchimento. Mostra duas pessoas da mesma imagem, uma em cima e outra embaixo (lado a lado no 16:9), cada uma com o próprio zoom e posição.
 - **Teclas:** Espaço toca e pausa, `I` marca o começo, `O` marca o fim, setas andam um quadro, Shift + setas andam 1 segundo, Ctrl+Z desfaz.
 
 ## Atualização automática e instalador

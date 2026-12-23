@@ -91,10 +91,18 @@ const Render = (() => {
     }
     x.globalAlpha = 1;
   }
-  function place(c, vw, vh, W, H) { const k = (c.mode === 'crop' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh)) * c.zoom, w = vw * k, h = vh * k; return { x: (W - w) * c.x, y: (H - h) * c.y, w, h }; }
+  function place(c, vw, vh, W, H, cobre = c.mode === 'crop') { const k = (cobre ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh)) * c.zoom, w = vw * k, h = vh * k; return { x: (W - w) * c.x, y: (H - h) * c.y, w, h }; }
   const sm = document.createElement('canvas');
+  // Tela dividida: uma parte em cima da outra; no 16:9, uma ao lado da outra.
+  const LINHA = 8;
+  const partes = (W, H) => W > H ? { a: [0, 0, W / 2, H], b: [W / 2, 0, W / 2, H] } : { a: [0, 0, W, H / 2], b: [0, H / 2, W, H / 2] };
   function frame(x, vid, vw, vh, c, W, H) {
     x.fillStyle = '#000'; x.fillRect(0, 0, W, H); if (!vid) return;
+    if (c.mode === 'split') {
+      for (const [k, [X, Y, w, h]] of Object.entries(partes(W, H))) { const p = place(c.split[k], vw, vh, w, h, true); x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip(); x.drawImage(vid, X + p.x, Y + p.y, p.w, p.h); x.restore(); }
+      if (c.split.line) { x.fillStyle = '#fff'; W > H ? x.fillRect(W / 2 - LINHA / 2, 0, LINHA, H) : x.fillRect(0, H / 2 - LINHA / 2, W, LINHA); }
+      return;
+    }
     if (c.mode === 'blur') {
       sm.width = W / 8; sm.height = H / 8; const s = sm.getContext('2d'), k = Math.max(sm.width / vw, sm.height / vh);
       s.filter = `blur(${W / 8 / 28}px) brightness(.8)`; s.drawImage(vid, (sm.width - vw * k) / 2, (sm.height - vh * k) / 2, vw * k, vh * k); x.imageSmoothingEnabled = true; x.drawImage(sm, 0, 0, W, H);
@@ -125,5 +133,5 @@ const Render = (() => {
     if (c.hook.on && c.hook.text.trim()) ev(4, 0, c.hook.secs ? Math.min(T, c.hook.secs) : T, hookPrims(c, W, H));
     return `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 2\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: D,Poppins,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${L.join('\n')}\n`;
   }
-  return { STYLES, FMT, ready, ranges, total, toOut, groups, frame, overlay, place, ass, capPrims, paint };
+  return { STYLES, FMT, ready, ranges, total, toOut, groups, frame, overlay, place, partes, ass, capPrims, paint };
 })();

@@ -40,6 +40,7 @@ textarea{resize:vertical;margin-bottom:12px}hr{border:0;border-top:1px solid var
 #toast{position:fixed;left:50%;bottom:226px;transform:translate(-50%,10px);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;max-width:70vw;font-weight:600}#toast.on{opacity:1;transform:translate(-50%,0)}
 #iaJobs .job{background:var(--bg)}#iaJobs:not(:empty){margin-top:8px}.fd.rot select{font-weight:400}.lin .fd{margin:0}
 .upd{display:inline-flex;gap:9px;align-items:center;font-size:13px;color:var(--mu);white-space:nowrap}.upd:empty{display:none}.upd button{padding:6px 11px;font-size:13px}.marca small{font-size:13px;color:var(--mu)}#bVer{font-size:13px}
+.seg[data-s=mode]{display:grid;grid-template-columns:1fr 1fr}#divide{margin-bottom:14px}#divide .seg{margin-bottom:8px}#divide .cheio{margin:0 0 12px}
 #dirTx{margin:0;background:var(--bg);border-radius:7px;padding:9px 11px;overflow-wrap:anywhere}#bDir{margin-bottom:4px}
 .job a{color:var(--ac)}.job button{padding:4px 10px;font-size:13px}
 @media(prefers-reduced-motion:reduce){*{animation-duration:3s!important;transition:none!important}}

@@ -55,8 +55,14 @@
     </div>
     <div data-p="quad" class="pane" hidden>
       <div class="rot">Formato</div><div class="seg" data-s="format"><button data-v="9:16">9:16<small>Reels, TikTok, Shorts</small></button><button data-v="1:1">1:1<small>Feed</small></button><button data-v="16:9">16:9<small>YouTube</small></button></div>
-      <div class="rot">Preenchimento</div><div class="seg" data-s="mode"><button data-v="crop">Tela cheia</button><button data-v="blur">Fundo desfocado</button><button data-v="fit">Fundo preto</button></div>
-      <label class="fd">Zoom <input type="range" min="1" max="3" step="0.01" data-k="zoom"></label>
+      <div class="rot">Preenchimento</div><div class="seg" data-s="mode"><button data-v="crop">Tela cheia</button><button data-v="blur">Fundo desfocado</button><button data-v="fit">Fundo preto</button><button data-v="split">Tela dividida</button></div>
+      <div id="divide" hidden>
+        <p class="dica">Use quando as duas pessoas aparecem juntas na imagem. Clique em uma parte e arraste até a pessoa ficar no lugar.</p>
+        <div class="seg" id="painel"><button data-v="a"></button><button data-v="b"></button></div>
+        <button id="bInverte" class="cheio">Trocar as pessoas de lugar</button>
+        <label class="ck"><input type="checkbox" data-k="split.line"> Linha entre as partes</label>
+      </div>
+      <label class="fd">Zoom <input type="range" min="1" max="4" step="0.01" data-k="zoom"></label>
       <label class="fd">Esquerda e direita <input type="range" min="0" max="1" step="0.005" data-k="x"></label>
       <label class="fd">Cima e baixo <input type="range" min="0" max="1" step="0.005" data-k="y"></label>
       <p class="dica">Dá para arrastar o vídeo direto na prévia.</p>

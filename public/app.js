@@ -90,22 +90,32 @@ function lista() {
     el('button', { className: 'x', textContent: '×', title: 'Excluir corte', ariaLabel: 'Excluir corte', onclick: e => { e.stopPropagation(); lembrar(); P.clips = P.clips.filter(x => x !== c); if (C === c) escolher(P.clips[0] || null); else lista(); mudou(); } })); return d; }));
   $('#bExp').disabled = $('#bAll').disabled = !P.clips.length; $('.dir').inert = !C;
 }
-const pega = k => k.split('.').reduce((o, x) => o[x], C), poe = (k, v) => { const p = k.split('.'), u = p.pop(); p.reduce((o, x) => o[x], C)[u] = v; };
+// Na tela dividida, zoom e posição valem para a parte selecionada (a = em cima, b = embaixo).
+let painel = 'a';
+const quadroDe = () => C.mode === 'split' ? C.split[painel] : C, raiz = k => /^(zoom|x|y)$/.test(k) ? quadroDe() : C;
+const pega = k => k.split('.').reduce((o, x) => o?.[x], raiz(k)), poe = (k, v) => { const p = k.split('.'), u = p.pop(); p.reduce((o, x) => o[x], raiz(k))[u] = v; };
+const dividir = () => { C.split ||= { a: { x: .08, y: .4, zoom: 1.4 }, b: { x: .92, y: .4, zoom: 1.4 }, line: true }; };
+// Legenda entre as duas pessoas; no 16:9 (lado a lado) fica embaixo para não cobrir os rostos. Não mexe se a pessoa já ajustou.
+const alturaLegenda = () => { if (C.cap.y === .5 || C.cap.y === .7) C.cap.y = C.mode === 'split' && C.format !== '16:9' ? .5 : .7; };
+$('#painel').onclick = e => { const v = e.target.dataset.v; if (v && C) { painel = v; controles(); sujo = true; } };
+$('#bInverte').onclick = () => { if (!C?.split) return; lembrar(); [C.split.a, C.split.b] = [C.split.b, C.split.a]; controles(); mudou(); };
 function controles() {
   if (!C) return;
   for (const i of $$('[data-k]')) { const v = pega(i.dataset.k); if (i.type === 'checkbox') i.checked = v; else if (document.activeElement !== i || i.type === 'range') i.value = v; }
   for (const s of $$('[data-s]')) for (const b of s.children) b.classList.toggle('on', pega(s.dataset.s) === b.dataset.v);
   for (const b of $('#styles').children) b.classList.toggle('on', b.dataset.v === C.cap.style);
+  $('#divide').hidden = C.mode !== 'split'; const lado = C.format === '16:9';
+  for (const b of $('#painel').children) { b.classList.toggle('on', b.dataset.v === painel); b.textContent = b.dataset.v === 'a' ? (lado ? 'Esquerda' : 'Em cima') : lado ? 'Direita' : 'Embaixo'; }
 }
 for (const i of $$('[data-k]')) i.addEventListener('input', () => { if (!C) return; const k = i.dataset.k; lembrar(k); poe(k, i.type === 'checkbox' ? i.checked : i.type === 'range' || k === 'hook.secs' ? +i.value : i.value); if (k === 'hook.text' && i.value) { C.hook.on = true; controles(); } mudou(); if (k === 'cutSilence') lista(); });
-for (const s of $$('[data-s]')) s.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !C) return; lembrar(); poe(s.dataset.s, b.dataset.v); if (s.dataset.s === 'mode') Object.assign(C, { x: .5, y: .5, zoom: 1 }); if (s.dataset.s === 'format') { const [W, H] = Render.FMT[C.format]; cv.width = W / 2; cv.height = H / 2; } controles(); mudou(); });
+for (const s of $$('[data-s]')) s.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !C) return; lembrar(); poe(s.dataset.s, b.dataset.v); if (s.dataset.s === 'mode') { if (C.mode === 'split') dividir(); else Object.assign(C, { x: .5, y: .5, zoom: 1 }); if (C.split) alturaLegenda(); } if (s.dataset.s === 'format') { const [W, H] = Render.FMT[C.format]; cv.width = W / 2; cv.height = H / 2; if (C.split) alturaLegenda(); } controles(); mudou(); });
 function estilos() {
   $('#styles').replaceChildren(...Object.entries(Render.STYLES).map(([k, s]) => { const c = el('canvas', { width: 280, height: 112 }), x = c.getContext('2d'), t = k === 'palavra' ? ['Corte'] : ['Olha', 'só', 'isso'];
     if (k === 'impacto') t.shift(); const g = { w: t.map(w => ({ t: s.upper ? w.toUpperCase() : w })) }; x.translate(0, -84); Render.paint(x, Render.capPrims(g, t.length - 1, { cap: { ...s, style: k, size: Math.min(s.size, 86) * (k === 'limpa' ? 2.4 : k === 'revela' ? 2.5 : k === 'impacto' ? 1.9 : 1.95), y: .5 } }, 280, 280));
     return el('button', { onclick: () => { if (!C) return; lembrar(); Object.assign(C.cap, { style: k, on: true, size: s.size, max: s.max, upper: s.upper, color: s.color, hi: s.hi }); controles(); mudou(); } }, c, s.nome); }));
   [...$('#styles').children].forEach((b, i) => b.dataset.v = Object.keys(Render.STYLES)[i]);
 }
-$('#bApply').onclick = () => { lembrar(); const { format, mode, x, y, zoom, cutSilence, volume, handle, cap } = C, { text, ...hook } = C.hook; P.prefs = clone({ format, mode, x, y, zoom, cutSilence, volume, handle, cap, hook }); for (const c of P.clips) { const t = c.hook.text; Object.assign(c, clone(P.prefs)); c.hook.text = t; } lista(); mudou(); toast('Visual aplicado em todos os cortes.'); };
+$('#bApply').onclick = () => { lembrar(); const { format, mode, split, x, y, zoom, cutSilence, volume, handle, cap } = C, { text, ...hook } = C.hook; P.prefs = clone({ format, mode, split, x, y, zoom, cutSilence, volume, handle, cap, hook }); for (const c of P.clips) { const t = c.hook.text; Object.assign(c, clone(P.prefs)); c.hook.text = t; } lista(); mudou(); toast('Visual aplicado em todos os cortes.'); };
 
 /* ---------- texto ---------- */
 let spans = [];
@@ -175,7 +185,7 @@ $('#srt').onchange = async e => { const f = e.target.files[0]; e.target.value = 
 
 /* ---------- abas e botões ---------- */
 function aba(g, t) { const n = $(`.tabs[data-g=${g}]`); for (const b of n.children) b.classList.toggle('on', b.dataset.t === t); for (const p of n.parentNode.querySelectorAll('[data-p]')) p.hidden = p.dataset.p !== t; }
-for (const n of $$('.tabs')) n.onclick = e => { if (e.target.dataset.t) aba(n.dataset.g, e.target.dataset.t); };
+for (const n of $$('.tabs')) n.onclick = e => { if (e.target.dataset.t) { aba(n.dataset.g, e.target.dataset.t); sujo = true; } };
 $('#bHome').onclick = home; $('#pTitle').oninput = e => { P.title = e.target.value; mudou(); }; $('#bUndo').onclick = desfazer; $('#bFind').onclick = () => achar(); $('#bDir').onclick = () => abrirPasta(); $('#bTroca').onclick = () => trocar();
 $('#bNew').onclick = () => { lembrar(); const s = clamp(vid.currentTime, 0, Math.max(0, P.duration - 2)), c = novo({ start: s, end: Math.min(P.duration, s + 30), title: 'Corte em ' + hms(s), manual: true }); P.clips.push(c); escolher(c); mudou(); };
 /* pasta onde os cortes são salvos */
@@ -185,7 +195,7 @@ const mostraPasta = p => { pasta = p; $('#dirTx').textContent = p.exportDir; $('
 async function trocar() { $('#bTroca').disabled = true; try { const p = await api('POST', 'pasta'); mostraPasta(p); if (!p.cancelou) toast('Os próximos cortes vão para essa pasta.'); return !p.cancelou; } catch (e) { toast(e.message); return false; } finally { $('#bTroca').disabled = false; } }
 const temPasta = async () => pasta.escolhida || !pasta.podeEscolher || trocar(); // pergunta só na primeira exportação
 const pronto = cs => { const f = cs.find(c => c.cap.on && c.capLang && !c.tr?.[c.capLang] && falaDe(c).length); if (f) toast(`Falta traduzir a legenda de "${f.title}". Espere terminar ou escolha "Igual à fala".`); return !f; };
-const exportar = async c => { const r = Render.ranges(c, P.words), [W, H] = Render.FMT[c.format]; await api('POST', `projects/${P.id}/export`, { clipId: c.id, title: c.title, ranges: r, W, H, mode: c.mode, x: c.x, y: c.y, zoom: c.zoom, volume: c.volume, ass: Render.ass(c, palavras(c), r) }); };
+const exportar = async c => { const r = Render.ranges(c, P.words), [W, H] = Render.FMT[c.format]; await api('POST', `projects/${P.id}/export`, { clipId: c.id, title: c.title, ranges: r, W, H, mode: c.mode, split: c.split, x: c.x, y: c.y, zoom: c.zoom, volume: c.volume, ass: Render.ass(c, palavras(c), r) }); };
 $('#bExp').onclick = async () => { try { if (!pronto([C]) || !await temPasta()) return; await exportar(C); aba('r', 'exp'); poll(); } catch (e) { toast(e.message); } };
 $('#bAll').onclick = async () => { try { if (!pronto(P.clips) || !await temPasta()) return; for (const c of P.clips) await exportar(c); aba('r', 'exp'); poll(); } catch (e) { toast(e.message); } };
 
@@ -206,10 +216,14 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.key === ' ' && P && e.target.tagName === 'BUTTON') e.preventDefault(); });
 
 /* ---------- arrastar o enquadramento ---------- */
-cv.onpointerdown = e => { if (!C) return; cv.setPointerCapture(e.pointerId); lembrar(); const b = cv.getBoundingClientRect(), k = cv.width / b.width, o = { x: C.x, y: C.y, a: e.clientX, b: e.clientY }, p = Render.place(C, vid.videoWidth, vid.videoHeight, cv.width, cv.height), sx = cv.width - p.w, sy = cv.height - p.h;
-  cv.onpointermove = e => { if (Math.abs(sx) > 1) C.x = clamp(o.x + (e.clientX - o.a) * k / sx, 0, 1); if (Math.abs(sy) > 1) C.y = clamp(o.y + (e.clientY - o.b) * k / sy, 0, 1); controles(); mudou(); }; };
+cv.onpointerdown = e => { if (!C) return; cv.setPointerCapture(e.pointerId); lembrar(); const b = cv.getBoundingClientRect(), k = cv.width / b.width; let w = cv.width, h = cv.height;
+  escolhePainel(e); if (C.mode === 'split') [, , w, h] = Render.partes(w, h)[painel];
+  const q = quadroDe(), o = { x: q.x, y: q.y, a: e.clientX, b: e.clientY }, p = Render.place(q, vid.videoWidth, vid.videoHeight, w, h, C.mode === 'crop' || C.mode === 'split'), sx = w - p.w, sy = h - p.h;
+  cv.onpointermove = e => { if (Math.abs(sx) > 1) q.x = clamp(o.x + (e.clientX - o.a) * k / sx, 0, 1); if (Math.abs(sy) > 1) q.y = clamp(o.y + (e.clientY - o.b) * k / sy, 0, 1); controles(); mudou(); }; };
+// Descobre em qual parte da tela dividida o mouse está.
+function escolhePainel(e) { if (C.mode !== 'split') return; const b = cv.getBoundingClientRect(), v = (cv.width > cv.height ? (e.clientX - b.left) / b.width : (e.clientY - b.top) / b.height) < .5 ? 'a' : 'b'; if (v !== painel) { painel = v; controles(); sujo = true; } }
 cv.onpointerup = cv.onpointercancel = () => { cv.onpointermove = null; };
-cv.addEventListener('wheel', e => { if (!C) return; e.preventDefault(); lembrar('roda'); C.zoom = clamp(C.zoom * Math.exp(-e.deltaY / 900), 1, 3); controles(); mudou(); }, { passive: false });
+cv.addEventListener('wheel', e => { if (!C) return; e.preventDefault(); lembrar('roda'); escolhePainel(e); const q = quadroDe(); q.zoom = clamp(q.zoom * Math.exp(-e.deltaY / 900), 1, 4); controles(); mudou(); }, { passive: false });
 
 /* ---------- linha do tempo ---------- */
 const tX = (t, w) => (t - view[0]) / (view[1] - view[0]) * w, Xt = (x, w) => view[0] + x / w * (view[1] - view[0]);
@@ -245,7 +259,7 @@ function quadro() {
     if (t > view[1] || t < view[0]) { const n = view[1] - view[0], s = clamp(t - n * .1, 0, P.duration - n); view = [s, s + n]; }
   }
   if (!sujo) return; sujo = false;
-  if (C) { const [W, H] = Render.FMT[C.format]; cx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); Render.frame(cx, vid.readyState > 1 ? vid : null, vid.videoWidth, vid.videoHeight, C, W, H); if (t >= C.start - .05 && t <= C.end + .05) Render.overlay(cx, C, G, Render.toOut(t, R), W, H); $('#tm').textContent = `${hms(Render.toOut(t, R), 1)} / ${hms(Render.total(R), 1)}`; }
+  if (C) { const [W, H] = Render.FMT[C.format]; cx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); Render.frame(cx, vid.readyState > 1 ? vid : null, vid.videoWidth, vid.videoHeight, C, W, H); if (C.mode === 'split' && vid.paused && !$('[data-p=quad]').hidden) { const [X, Y, w, h] = Render.partes(W, H)[painel]; cx.strokeStyle = '#ffc933'; cx.lineWidth = 8; cx.strokeRect(X + 6, Y + 6, w - 12, h - 12); } if (t >= C.start - .05 && t <= C.end + .05) Render.overlay(cx, C, G, Render.toOut(t, R), W, H); $('#tm').textContent = `${hms(Render.toOut(t, R), 1)} / ${hms(Render.total(R), 1)}`; }
   else { cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#000'; cx.fillRect(0, 0, cv.width, cv.height); $('#tm').textContent = ''; }
   for (const [s, w] of spans) s.classList.toggle('at', t >= w.s && t < w.e); linha();
 }
