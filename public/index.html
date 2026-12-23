@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Editor de Vídeos</title>
+<meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self'">
+<link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css"></head>
+<body>
+<main id="home">
+  <header class="marca"><img src="logo.svg" alt="" width="34" height="34"><b>Editor de Vídeos</b></header>
+  <section class="entrada">
+    <h1>Cole o link. Saia com os cortes.</h1>
+    <form id="fLink"><input id="url" type="text" placeholder="https://www.youtube.com/watch?v=…" aria-label="Link do vídeo" autocomplete="off" spellcheck="false"><button class="pri">Buscar vídeo</button></form>
+    <div class="opts">
+      <label>Idioma da fala <select id="lang"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option><option value="fr">Francês</option><option value="it">Italiano</option><option value="de">Alemão</option></select></label>
+      <label>Escrever a fala <select id="quality"><option value="rapida">Rápida</option><option value="precisa" selected>Precisa</option><option value="maxima">Máxima</option><option value="site">Só usar a legenda do site</option></select></label>
+      <button id="bFile">Abrir um vídeo do computador</button><input id="file" type="file" accept="video/*,.mkv" hidden>
+    </div>
+    <p id="homeErr" class="erro" role="alert"></p>
+    <div id="homeJobs"></div>
+    <p class="nota">Use vídeos seus ou que você tem permissão para cortar.</p>
+  </section>
+  <section><h2 id="hProj" hidden>Seus vídeos</h2><div id="projs"></div></section>
+</main>
+
+<main id="ed" hidden>
+  <header class="topo"><button id="bHome" class="lk" title="Voltar para a tela inicial"><img src="logo.svg" alt="" width="24" height="24"> Vídeos</button><input id="pTitle" aria-label="Nome do projeto"><span id="saved"></span>
+    <button id="bUndo" title="Desfazer (Ctrl+Z)">Desfazer</button><button id="bAll">Exportar todos</button><button id="bExp" class="pri">Exportar corte</button></header>
+  <aside class="esq">
+    <nav class="tabs" data-g="l"><button data-t="cortes" class="on">Cortes</button><button data-t="texto">Texto</button></nav>
+    <div data-p="cortes" class="pane">
+      <div class="gerar"><select id="alvo" aria-label="Duração dos cortes"><option value="15,30">15 a 30 s</option><option value="30,60" selected>30 a 60 s</option><option value="61,90">61 a 90 s</option><option value="90,180">1,5 a 3 min</option></select><button id="bFind">Achar cortes</button></div>
+      <div id="clips"></div><button id="bNew" class="cheio">Novo corte a partir daqui</button>
+    </div>
+    <div data-p="texto" class="pane" hidden><p class="dica">Clique para ir até a palavra. Clique duas vezes para corrigir. Apague tudo para esconder a palavra.</p><div id="words"></div>
+      <div id="noCap"><p>Este trecho está sem legenda. Na aba Legenda, clique em "Escrever este corte" para escrever a fala.</p></div>
+      <div class="lin"><button id="bSrt">Importar .srt</button><input id="srt" type="file" accept=".srt,.vtt,.json3" hidden></div></div>
+  </aside>
+  <section class="palco"><canvas id="cv" aria-label="Prévia do corte. Arraste para enquadrar."></canvas><video id="vid" playsinline preload="auto" hidden></video></section>
+  <aside class="dir">
+    <nav class="tabs" data-g="r"><button data-t="leg" class="on">Legenda</button><button data-t="quad">Quadro</button><button data-t="tit">Título</button><button data-t="exp">Exportados</button></nav>
+    <div data-p="leg" class="pane">
+      <div class="rot">Escrever o que é falado</div>
+      <div class="lin"><label class="fd">Idioma da fala <select id="fLang"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option><option value="fr">Francês</option><option value="it">Italiano</option><option value="de">Alemão</option></select></label><label class="fd">Qualidade <select id="fQual"><option value="rapida">Rápida</option><option value="precisa" selected>Precisa</option><option value="maxima">Máxima</option></select></label></div>
+      <div class="lin"><button id="bFala">Escrever este corte</button><button id="bFalaT">Escrever tudo</button></div>
+      <p class="dica" id="falaInfo"></p>
+      <label class="fd rot">Idioma da legenda <select id="capLang"><option value="">Igual à fala</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option><option value="fr">Francês</option><option value="it">Italiano</option><option value="de">Alemão</option></select></label>
+      <p class="dica" id="trInfo"></p>
+      <div class="lin"><button id="bTrad" hidden>Atualizar tradução</button><button id="bTrAll">Usar em todos os cortes</button></div>
+      <div id="iaJobs"></div><hr>
+      <label class="ck"><input type="checkbox" data-k="cap.on"> Mostrar legenda</label>
+      <div id="styles"></div>
+      <label class="fd">Tamanho <input type="range" min="40" max="150" data-k="cap.size"></label>
+      <label class="fd">Altura na tela <input type="range" min="0.08" max="0.94" step="0.005" data-k="cap.y"></label>
+      <label class="fd">Palavras por vez <input type="range" min="1" max="8" data-k="cap.max"></label>
+      <div class="lin"><label class="cor">Texto <input type="color" data-k="cap.color"></label><label class="cor">Destaque <input type="color" data-k="cap.hi"></label></div>
+      <label class="ck"><input type="checkbox" data-k="cap.upper"> Tudo em maiúsculas</label>
+    </div>
+    <div data-p="quad" class="pane" hidden>
+      <div class="rot">Formato</div><div class="seg" data-s="format"><button data-v="9:16">9:16<small>Reels, TikTok, Shorts</small></button><button data-v="1:1">1:1<small>Feed</small></button><button data-v="16:9">16:9<small>YouTube</small></button></div>
+      <div class="rot">Preenchimento</div><div class="seg" data-s="mode"><button data-v="crop">Tela cheia</button><button data-v="blur">Fundo desfocado</button><button data-v="fit">Fundo preto</button></div>
+      <label class="fd">Zoom <input type="range" min="1" max="3" step="0.01" data-k="zoom"></label>
+      <label class="fd">Esquerda e direita <input type="range" min="0" max="1" step="0.005" data-k="x"></label>
+      <label class="fd">Cima e baixo <input type="range" min="0" max="1" step="0.005" data-k="y"></label>
+      <p class="dica">Dá para arrastar o vídeo direto na prévia.</p>
+      <hr><label class="ck"><input type="checkbox" data-k="cutSilence"> Tirar pausas da fala</label><p class="dica" id="silInfo"></p>
+      <label class="ck"><input type="checkbox" data-k="volume"> Nivelar o volume</label>
+    </div>
+    <div data-p="tit" class="pane" hidden>
+      <label class="ck"><input type="checkbox" data-k="hook.on"> Mostrar título no vídeo</label>
+      <textarea data-k="hook.text" rows="3" aria-label="Texto do título" placeholder="Frase que prende a atenção"></textarea>
+      <div class="seg" data-s="hook.style"><button data-v="box">Com caixa</button><button data-v="out">Com contorno</button></div>
+      <label class="fd">Tamanho <input type="range" min="36" max="120" data-k="hook.size"></label>
+      <label class="fd">Altura na tela <input type="range" min="0.06" max="0.9" step="0.005" data-k="hook.y"></label>
+      <label class="fd">Tempo na tela <select data-k="hook.secs"><option value="3">3 segundos</option><option value="5">5 segundos</option><option value="0">Corte inteiro</option></select></label>
+      <hr><label class="fd">Seu @ no vídeo <input type="text" data-k="handle" placeholder="@seucanal" maxlength="40"></label>
+      <button id="bApply" class="cheio">Usar este visual em todos os cortes</button>
+    </div>
+    <div data-p="exp" class="pane" hidden><div class="rot">Salvar os cortes em</div><p id="dirTx"></p><button id="bTroca" class="cheio">Trocar pasta</button><hr><div id="exps"></div><button id="bDir" class="cheio">Abrir a pasta</button></div>
+  </aside>
+  <footer class="tl">
+    <div class="ctl"><button id="bPlay" class="pri" title="Tocar ou pausar (Espaço)">Tocar</button><button id="bStart" title="Ir para o começo do corte">Início</button><span id="tm"></span><span class="sp"></span>
+      <button id="bIn" title="Tecla I">Começar aqui</button><button id="bOut" title="Tecla O">Terminar aqui</button><button id="bZo" aria-label="Afastar">−</button><button id="bZi" aria-label="Aproximar">+</button><button id="bFit">Ver o corte</button></div>
+    <canvas id="tl"></canvas><canvas id="ov" title="Vídeo inteiro"></canvas>
+  </footer>
+</main>
+<div id="toast" role="status"></div>
+<script src="highlights.js"></script><script src="render.js"></script><script src="app.js"></script>
+</body></html>

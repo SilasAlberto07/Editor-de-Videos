@@ -1,0 +1,129 @@
+// Desenha legenda, título e @ — a mesma conta serve para a prévia (canvas) e para o vídeo final (ASS).
+const Render = (() => {
+  // asc/desc: medidas da fonte usadas pelo gerador de legendas; cap: altura das maiúsculas.
+  const FONTS = {
+    montserrat: { css: 'TsMontserrat', ass: 'Montserrat Black', b: 0, asc: 1.109, desc: .453, cap: .7, file: 'Montserrat_900Black.ttf' },
+    anton: { css: 'TsAnton', ass: 'Anton', b: 0, asc: 2876 / 2048, desc: 674 / 2048, cap: 1760 / 2048, file: 'Anton_400Regular.ttf' },
+    poppins: { css: 'TsPoppins', ass: 'Poppins', b: 1, asc: 1.135, desc: .627, cap: .705, file: 'Poppins_700Bold.ttf' },
+    bebas: { css: 'TsBebas', ass: 'Bebas Neue', b: 0, asc: .95, desc: .35, cap: .7, file: 'BebasNeue_400Regular.ttf' },
+  };
+  const STYLES = {
+    destaque: { nome: 'Destaque', font: 'montserrat', size: 78, max: 4, upper: true, color: '#ffffff', hi: '#ffd21f', out: 9, kind: 'color' },
+    caixa: { nome: 'Caixa', font: 'montserrat', size: 72, max: 4, upper: true, color: '#ffffff', hi: '#e8362b', out: 8, kind: 'box' },
+    impacto: { nome: 'Impacto', font: 'anton', size: 108, max: 3, upper: true, color: '#ffffff', hi: '#35e06f', out: 10, kind: 'grow' },
+    palavra: { nome: 'Uma palavra', font: 'anton', size: 140, max: 1, upper: true, color: '#ffffff', hi: '#ffffff', out: 11, kind: 'color' },
+    limpa: { nome: 'Limpa', font: 'poppins', size: 56, max: 7, upper: false, color: '#ffffff', hi: '#ffffff', out: 0, kind: 'back' },
+    revela: { nome: 'Revela', font: 'bebas', size: 112, max: 5, upper: true, color: '#ffffff', hi: '#ffc933', out: 8, kind: 'reveal' },
+  };
+  const FMT = { '9:16': [1080, 1920], '1:1': [1080, 1080], '16:9': [1920, 1080] };
+  const mc = document.createElement('canvas').getContext('2d');
+  const ready = Promise.all(Object.values(FONTS).map(async f => { const x = new FontFace(f.css, `url(fonts/${f.file})`); await x.load(); document.fonts.add(x); }));
+  const wid = (t, f, px) => { mc.font = `${px}px ${FONTS[f].css}`; return mc.measureText(t).width; };
+
+  // Trechos que ficam no vídeo. Com "tirar pausas", remove silêncios entre palavras.
+  function ranges(c, words) {
+    if (!c.cutSilence) return [[c.start, c.end]];
+    const ws = words.filter(w => w.e > c.start && w.s < c.end), R = []; let a = c.start;
+    if (!ws.length) return [[c.start, c.end]];
+    const gap = (s, e) => { if (e - s > 0.55) { if (s + .14 > a) R.push([a, s + .14]); a = e - .12; } };
+    if (ws[0].s > c.start) gap(c.start - .14, ws[0].s);
+    for (let i = 0; i + 1 < ws.length; i++) gap(ws[i].e, ws[i + 1].s);
+    const u = ws[ws.length - 1]; R.push([a, c.end - u.e > 0.55 ? u.e + .3 : c.end]);
+    return R.filter(([s, e]) => e - s > .03);
+  }
+  const total = R => R.reduce((s, [a, b]) => s + b - a, 0);
+  function toOut(t, R) { let o = 0; for (const [a, b] of R) { if (t < a) return o; if (t <= b) return o + t - a; o += b - a; } return o; }
+
+  // Junta as palavras em blocos curtos, respeitando pausas e pontuação. Tempos já no vídeo final.
+  function groups(c, words, R) {
+    const st = c.cap, out = []; let g = null;
+    for (const w of words) {
+      if (!w.w || w.e <= c.start + .02 || w.s >= c.end - .02) continue;
+      const s = toOut(w.s, R), e = Math.max(s + .04, toOut(w.e, R));
+      const chars = g ? g.w.reduce((a, x) => a + x.t.length + 1, 0) + w.w.length : 0;
+      if (!g || g.w.length >= st.max || s - g.w[g.w.length - 1].e > .5 || g.fim || chars > 34) out.push(g = { w: [] });
+      g.w.push({ t: st.upper ? w.w.toLocaleUpperCase('pt') : w.w, s, e }); g.fim = /[.?!…]$/.test(w.w);
+    }
+    const T = total(R);
+    out.forEach((g, i) => { const n = out[i + 1]; g.s = g.w[0].s; const e = g.w[g.w.length - 1].e; g.e = Math.min(T, n && n.w[0].s - e < .45 ? n.w[0].s : e + .25); });
+    return out;
+  }
+  function wrap(items, f, px, maxW, sp) {
+    const rows = [[]]; let x = 0;
+    for (const it of items) { it.wd = wid(it.t, f, px); if (x && x + sp + it.wd > maxW) { rows.push([]); x = 0; } rows[rows.length - 1].push(it); x += (x ? sp : 0) + it.wd; }
+    return rows;
+  }
+  function capPrims(g, act, c, W, H) {
+    const st = c.cap, S = STYLES[st.style], f = S.font, u = Math.min(W, H) / 1080, maxW = W * .86; let px = st.size * u;
+    const big = Math.max(...g.w.map(w => wid(w.t, f, px))); if (big > maxW) px *= maxW / big;
+    const sp = wid(' ', f, px) + (S.out ? px * .05 : 0) + (S.kind === 'box' ? px * .1 : S.kind === 'grow' ? px * .14 : 0), rows = wrap(g.w.map((w, i) => ({ t: w.t, i })), f, px, maxW, sp);
+    const lh = px * (FONTS[f].cap + (S.kind === 'back' ? .72 : .5)), P = []; let y = Math.max(lh / 2 + 8, Math.min(H - lh * rows.length + lh / 2 - 8, st.y * H - lh * (rows.length - 1) / 2));
+    for (const r of rows) {
+      const tw = r.reduce((a, i) => a + i.wd, 0) + sp * (r.length - 1); let x = (W - tw) / 2;
+      if (S.kind === 'back') P.push({ k: 'r', x: x - px * .4, y: y - lh / 2 - .5, w: tw + px * .8, h: lh + 1, r: px * .22, c: '#000000', a: .66 });
+      for (const i of r) {
+        const on = i.i === act, cx = x + i.wd / 2;
+        if (S.kind === 'box' && on) P.push({ k: 'r', x: x - px * .15, y: y - px * .52, w: i.wd + px * .3, h: px * 1.04, r: px * .16, c: st.hi, a: 1 });
+        if (S.kind !== 'reveal' || i.i <= act) P.push({ k: 't', x: cx, y, t: i.t, f, px: S.kind === 'grow' && on ? px * 1.12 : px, c: on && S.kind !== 'box' ? st.hi : st.color, o: S.kind === 'box' && on ? 0 : S.out * px / S.size, oc: '#000000' });
+        x += i.wd + sp;
+      }
+      y += lh;
+    }
+    // caixas primeiro, para nunca cobrirem uma palavra vizinha
+    return P.sort((a, b) => (a.k === 'r' ? 0 : 1) - (b.k === 'r' ? 0 : 1));
+  }
+  function hookPrims(c, W, H) {
+    const h = c.hook, u = Math.min(W, H) / 1080, f = 'poppins', px = h.size * u, P = [], rows = [];
+    for (const l of h.text.split('\n')) if (l.trim()) rows.push(...wrap(l.trim().split(/\s+/).map(t => ({ t })), f, px, W * .82, wid(' ', f, px)).map(r => r.map(i => i.t).join(' ')));
+    const lh = px * 1.42; let y = Math.max(lh / 2 + 8, h.y * H - lh * (rows.length - 1) / 2);
+    const box = h.style === 'box', T = [];
+    for (const t of rows) { const w = wid(t, f, px); if (box) P.push({ k: 'r', x: W / 2 - w / 2 - px * .42, y: y - lh / 2 - .5, w: w + px * .84, h: lh + 1, r: px * .2, c: '#ffffff', a: 1 }); T.push({ k: 't', x: W / 2, y, t, f, px, c: box ? '#0c0c0c' : '#ffffff', o: box ? 0 : px * .12, oc: '#000000' }); y += lh; }
+    return P.concat(T);
+  }
+  const handlePrims = (c, W, H) => { const u = Math.min(W, H) / 1080; return [{ k: 't', x: W / 2, y: H * .82, t: c.handle.trim(), f: 'poppins', px: 34 * u, c: '#ffffff', a: .55, o: 2 * u, oc: '#000000' }]; };
+  const actIdx = (g, t) => { let a = 0; for (let i = 0; i < g.w.length; i++) if (t >= g.w[i].s - .001) a = i; return a; };
+
+  function paint(x, P) {
+    for (const p of P) {
+      x.globalAlpha = p.a ?? 1;
+      if (p.k === 'r') { x.fillStyle = p.c; x.beginPath(); x.roundRect(p.x, p.y, p.w, p.h, p.r); x.fill(); }
+      else { const F = FONTS[p.f], b = p.y + F.cap * p.px / 2; x.font = `${p.px}px ${F.css}`; x.textAlign = 'center'; x.lineJoin = 'round'; if (p.o) { x.strokeStyle = p.oc; x.lineWidth = p.o * 2; x.strokeText(p.t, p.x, b); } x.fillStyle = p.c; x.fillText(p.t, p.x, b); }
+    }
+    x.globalAlpha = 1;
+  }
+  function place(c, vw, vh, W, H) { const k = (c.mode === 'crop' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh)) * c.zoom, w = vw * k, h = vh * k; return { x: (W - w) * c.x, y: (H - h) * c.y, w, h }; }
+  const sm = document.createElement('canvas');
+  function frame(x, vid, vw, vh, c, W, H) {
+    x.fillStyle = '#000'; x.fillRect(0, 0, W, H); if (!vid) return;
+    if (c.mode === 'blur') {
+      sm.width = W / 8; sm.height = H / 8; const s = sm.getContext('2d'), k = Math.max(sm.width / vw, sm.height / vh);
+      s.filter = `blur(${W / 8 / 28}px) brightness(.8)`; s.drawImage(vid, (sm.width - vw * k) / 2, (sm.height - vh * k) / 2, vw * k, vh * k); x.imageSmoothingEnabled = true; x.drawImage(sm, 0, 0, W, H);
+    }
+    const p = place(c, vw, vh, W, H); x.drawImage(vid, p.x, p.y, p.w, p.h);
+  }
+  function overlay(x, c, G, t, W, H) {
+    if (c.handle.trim()) paint(x, handlePrims(c, W, H));
+    if (c.cap.on) { const g = G.find(g => t >= g.s && t < g.e); if (g) paint(x, capPrims(g, actIdx(g, t), c, W, H)); }
+    if (c.hook.on && c.hook.text.trim() && (!c.hook.secs || t < c.hook.secs)) paint(x, hookPrims(c, W, H));
+  }
+
+  const tc = s => { const n = Math.max(0, Math.round(s * 100)); return `${Math.floor(n / 360000)}:${String(Math.floor(n / 6000) % 60).padStart(2, 0)}:${String(Math.floor(n / 100) % 60).padStart(2, 0)}.${String(n % 100).padStart(2, 0)}`; };
+  const col = h => `&H${h.slice(5, 7)}${h.slice(3, 5)}${h.slice(1, 3)}&`, al = a => `&H${Math.round((1 - a) * 255).toString(16).padStart(2, '0')}&`, r1 = n => n.toFixed(1);
+  function assPrim(p) {
+    if (p.k === 'r') {
+      const { x, y, w, h } = p, r = Math.min(p.r, w / 2, h / 2), k = r * .45, X = x + w, Y = y + h, q = (...a) => a.map(r1).join(' ');
+      return `{\\an7\\pos(0,0)\\bord0\\shad0\\1c${col(p.c)}\\1a${al(p.a)}\\p1}m ${q(x + r, y)} l ${q(X - r, y)} b ${q(X - k, y, X, y + k, X, y + r)} l ${q(X, Y - r)} b ${q(X, Y - k, X - k, Y, X - r, Y)} l ${q(x + r, Y)} b ${q(x + k, Y, x, Y - k, x, Y - r)} l ${q(x, y + r)} b ${q(x, y + k, x + k, y, x + r, y)}`;
+    }
+    const F = FONTS[p.f], fs = p.px * (F.asc + F.desc), y = p.y + F.cap * p.px / 2 - p.px * F.asc + fs / 2;
+    const t = p.t.replace(/\\/g, '\\\u2060').replace(/[{}]/g, m => m === '{' ? '(' : ')').replace(/\n/g, ' ');
+    return `{\\an5\\pos(${r1(p.x)},${r1(y)})\\fn${F.ass}\\fs${fs.toFixed(2)}\\b${F.b}\\1c${col(p.c)}\\3c${col(p.oc)}\\alpha${al(p.a ?? 1)}\\bord${r1(p.o)}\\shad0}${t}`;
+  }
+  function ass(c, words, R) {
+    const [W, H] = FMT[c.format], T = total(R), L = [], ev = (l, s, e, P) => { if (Math.round(e * 100) > Math.round(s * 100)) P.forEach((p, i) => L.push(`Dialogue: ${l + (p.k === 'r' ? 0 : 1)},${tc(s)},${tc(e)},D,,0,0,0,,${assPrim(p)}`)); };
+    if (c.handle.trim()) ev(0, 0, T, handlePrims(c, W, H));
+    if (c.cap.on) for (const g of groups(c, words, R)) g.w.forEach((w, i) => ev(2, i ? w.s : g.s, Math.min(g.e, i + 1 < g.w.length ? g.w[i + 1].s : g.e), capPrims(g, i, c, W, H)));
+    if (c.hook.on && c.hook.text.trim()) ev(4, 0, c.hook.secs ? Math.min(T, c.hook.secs) : T, hookPrims(c, W, H));
+    return `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 2\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: D,Poppins,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${L.join('\n')}\n`;
+  }
+  return { STYLES, FMT, ready, ranges, total, toOut, groups, frame, overlay, place, ass, capPrims, paint };
+})();
