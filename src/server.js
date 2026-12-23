@@ -6,7 +6,7 @@ const matar = c => { if (!c) return; if (process.platform === 'win32') spawn('ta
 const M = require('./media'), C = require('./captions');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.json': 'application/json' };
 
-function start({ dataDir, exportDir: padrao, escolherPasta, port = 0 }) {
+function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 0 }) {
   const PROJ = path.join(dataDir, 'projetos'), TOOLS = path.join(dataDir, 'ferramentas'), MODELS = path.join(dataDir, 'modelos');
   fs.mkdirSync(PROJ, { recursive: true });
   // Pasta de exportação escolhida pelo usuário: fica gravada em config.json.
@@ -92,6 +92,12 @@ function start({ dataDir, exportDir: padrao, escolherPasta, port = 0 }) {
         if (!gravavel(d)) return send({ error: 'Não consigo salvar nessa pasta. Escolha outra.' }, 400);
         const n = { ...cfg, exportDir: d }; fs.writeFileSync(CFG + '.tmp', JSON.stringify(n)); fs.renameSync(CFG + '.tmp', CFG);
         cfg = n; exportDir = d; return send(pasta());
+      }
+      case 'GET atualizacao': return send(atualizacao ? atualizacao.estado() : { estado: 'dev' });
+      case 'POST atualizacao': return send(atualizacao ? await atualizacao.verificar() : { estado: 'dev' });
+      case 'POST atualizacao/instalar': {
+        if ([...jobs.values()].some(j => j.status === 'rodando')) return send({ error: 'Espere terminar o que está em andamento e clique de novo para atualizar.' }, 409);
+        atualizacao.instalar(); return send({});
       }
       case 'GET jobs': return send([...jobs.values()].map(vis));
       case 'POST jobs/cancel': { const j = jobs.get(id); if (j?.status === 'rodando') { j.cancelled = true; matar(j.child); } return send({}); }

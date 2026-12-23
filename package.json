@@ -1,7 +1,7 @@
 {
   "name": "editor-de-videos",
   "productName": "Editor de Videos",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "Cortes de vídeo com legenda para redes sociais",
   "author": "Silas Alberto",
   "private": true,
@@ -9,7 +9,8 @@
   "scripts": {
     "start": "electron .",
     "web": "node src/server.js",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "release": "node tools/release.js"
   },
   "engines": {
     "node": ">=22.12"
@@ -17,32 +18,63 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "deno": "^2.9.10",
-    "ffmpeg-static": "^5.3.0"
+    "ffmpeg-static": "^5.3.0",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^45.8.2",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1"
   },
   "build": {
     "appId": "br.silasalberto.tesoura",
+    "productName": "Editor de Videos",
+    "copyright": "Desenvolvido por Silas Alberto",
     "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "files": [
       "electron/**",
       "src/**",
       "public/**",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/deno/**"
     ],
     "win": {
       "target": "nsis",
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
       "files": [
         "!node_modules/onnxruntime-node/bin/**/darwin/**",
-        "!node_modules/onnxruntime-node/bin/**/linux/**"
+        "!node_modules/onnxruntime-node/bin/**/linux/**",
+        "!node_modules/onnxruntime-node/bin/**/win32/arm64/**"
       ]
     },
+    "afterPack": "./tools/afterPack.js",
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "Editor-de-Videos-Instalador-${version}.exe"
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Editor de Vídeos",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "Editor-de-Videos-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "pt_BR"
+      ],
+      "language": "1046"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "SilasAlberto07",
+      "repo": "Editor-de-Videos"
     }
-  }
+  },
+  "homepage": "https://github.com/SilasAlberto07/Editor-de-Videos"
 }

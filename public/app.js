@@ -250,4 +250,13 @@ function quadro() {
   for (const [s, w] of spans) s.classList.toggle('at', t >= w.s && t < w.e); linha();
 }
 addEventListener('resize', () => sujo = true); addEventListener('beforeunload', () => { if (P) { fetch('/api/projects/' + P.id, { method: 'PUT', keepalive: true, headers: { 'x-tesoura': '1' }, body: JSON.stringify({ title: P.title, clips: P.clips }) }); } });
-quadro(); home().then(poll);
+/* ---------- atualização do programa ---------- */
+function mostraAtual(a) {
+  $('#ver').textContent = a.versao ? 'Versão ' + a.versao : ''; $('#bVer').hidden = !a.versao || a.estado === 'dev' || a.estado === 'pronta' || a.estado === 'baixando';
+  const k = a.estado + a.nova + a.progresso; if (mostraAtual.k === k) return; mostraAtual.k = k;
+  for (const u of $$('.upd')) u.replaceChildren(...(a.estado === 'baixando' ? [`Baixando a versão ${a.nova}: ${a.progresso || 0}%`] : a.estado === 'pronta' ? [el('button', { className: 'pri', textContent: `Reiniciar e atualizar para ${a.nova}`, onclick: async () => { try { if (P) await salvar(); await api('POST', 'atualizacao/x/instalar'); toast('Atualizando. O programa fecha e abre de novo sozinho em cerca de 1 minuto.'); } catch (e) { toast(e.message); } } })] : []));
+}
+async function verAtual() { clearTimeout(verAtual.t); let a = {}; try { a = await api('GET', 'atualizacao'); mostraAtual(a); } catch {} if (a.estado !== 'dev') verAtual.t = setTimeout(verAtual, a.estado === 'baixando' ? 2000 : 15000); }
+$('#bVer').onclick = async () => { $('#bVer').disabled = true; try { const a = await api('POST', 'atualizacao'); toast({ atualizado: 'Você já está na versão mais recente.', baixando: `Versão ${a.nova} encontrada. Baixando…`, erro: a.mensagem }[a.estado] || 'Procurando…'); verAtual(); } catch (e) { toast(e.message); } finally { $('#bVer').disabled = false; } };
+
+quadro(); home().then(poll); verAtual();
