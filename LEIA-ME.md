@@ -16,8 +16,23 @@ Na primeira exportação o programa pergunta onde salvar e grava a pasta. Para m
 - **Achar cortes:** procura perguntas, frases de gancho, palavras fortes e fala animada. A nota só ordena as sugestões; não prevê visualizações.
 - **Teclas:** Espaço toca e pausa, `I` marca o começo, `O` marca o fim, setas andam um quadro, Shift + setas andam 1 segundo, Ctrl+Z desfaz.
 
-## Gerar o instalador .exe
-Suba a pasta para o GitHub, abra **Actions > Gerar instalador > Run workflow** e baixe o resultado. Ou rode `npm run dist` no Windows.
+## Atualização automática e instalador
+O código fica neste repositório privado. Os instaladores ficam no repositório público `Editor-de-Videos-publico`, de onde o programa instalado baixa as versões novas.
+
+**Preparar (uma vez só)**
+1. No GitHub, crie o repositório **público** `Editor-de-Videos-publico` e marque **Add a README file**.
+2. Em Settings > Developer settings > Personal access tokens > Fine-grained tokens, crie uma chave: *Only select repositories* = `Editor-de-Videos-publico`; em *Repository permissions*, **Contents: Read and write**.
+3. Neste repositório: Settings > Secrets and variables > Actions > New repository secret. Nome `PUBLICO_TOKEN`, valor = a chave. Nunca coloque a chave em um arquivo do projeto.
+4. Aba **Actions > Publicar versão > Run workflow**.
+
+**Lançar uma versão nova**
+1. Faça o commit das mudanças.
+2. Rode `npm run release` (correção), `npm run release minor` (novidade) ou `npm run release major`.
+3. Em uns 15 minutos os clientes começam a receber. O programa procura ao abrir e a cada 4 horas.
+
+**Link para o cliente:** https://github.com/SilasAlberto07/Editor-de-Videos-publico/releases/latest
+
+Antes de atualizar, o programa copia os projetos para `%APPDATA%\Tesoura\backups`. Pelo `Iniciar.bat` ele não procura atualização.
 
 ## Onde fica cada coisa
 - `src/media.js`: baixar, transcrever e exportar
@@ -25,6 +40,7 @@ Suba a pasta para o GitHub, abra **Actions > Gerar instalador > Run workflow** e
 - `src/fala.js`: limpar a fala e encaixar a tradução no tempo
 - `src/captions.js`: ler legendas
 - `src/server.js`: ligação entre a tela e o motor
+- `electron/atualizacao.js`: atualização automática
 - `public/highlights.js`: regras que escolhem os cortes
 - `public/render.js`: estilos de legenda e desenho
 - `public/app.js`: tela do editor
