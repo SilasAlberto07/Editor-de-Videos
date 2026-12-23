@@ -41,6 +41,8 @@ textarea{resize:vertical;margin-bottom:12px}hr{border:0;border-top:1px solid var
 #iaJobs .job{background:var(--bg)}#iaJobs:not(:empty){margin-top:8px}.fd.rot select{font-weight:400}.lin .fd{margin:0}
 .upd{display:inline-flex;gap:9px;align-items:center;font-size:13px;color:var(--mu);white-space:nowrap}.upd:empty{display:none}.upd button{padding:6px 11px;font-size:13px}.marca small{font-size:13px;color:var(--mu)}#bVer{font-size:13px}
 .seg[data-s=mode]{display:grid;grid-template-columns:1fr 1fr}#divide{margin-bottom:14px}#divide .seg{margin-bottom:8px}#divide .cheio{margin:0 0 12px}
+.dirs{border-left:3px solid;padding:7px 10px;margin-top:10px;border-radius:4px;background:var(--p);font-size:13px}.dirs b{font-size:14px}.dirs.sim{border-color:var(--er)}.dirs.nao{border-color:#35c98a}.dirs.talvez{border-color:var(--ac)}
+.exp{background:var(--bg);border-radius:9px;padding:12px;margin-bottom:10px}.exp b{font-weight:600;overflow-wrap:anywhere;display:block}.exp small{color:var(--mu)}.exp textarea{background:var(--p);margin:10px 0 8px;font-size:13px}.redes{display:grid;grid-template-columns:1fr 1fr;gap:6px}.redes button{padding:8px 6px;font-size:13px}.redes .ja::after{content:" ✓";color:var(--ac)}.exp .lin{margin:8px 0 0}.exp .lin button{font-size:13px;padding:6px}
 #dirTx{margin:0;background:var(--bg);border-radius:7px;padding:9px 11px;overflow-wrap:anywhere}#bDir{margin-bottom:4px}
 .job a{color:var(--ac)}.job button{padding:4px 10px;font-size:13px}
 @media(prefers-reduced-motion:reduce){*{animation-duration:3s!important;transition:none!important}}

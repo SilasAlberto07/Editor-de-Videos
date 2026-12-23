@@ -28,7 +28,7 @@ const vistos = new Set(), recebidoAntes = new Set(); let primeira = true;
 function cartao(j) {
   const roda = j.status === 'rodando', pct = j.progress != null && roda ? Math.round(j.progress * 100) : null;
   const d = el('div', { className: 'job' }, el('div', { className: 'l' }, el('div', {}, el('b', { textContent: j.title || '' }), el('small', { textContent: roda ? j.stage + (pct != null ? ` · ${pct}%` : '') : j.status === 'erro' ? j.error : j.status === 'pronto' ? 'Pronto' : 'Cancelado' })),
-    roda ? el('button', { textContent: 'Cancelar', onclick: () => api('POST', `jobs/${j.id}/cancel`) }) : j.file ? el('button', { textContent: 'Ver na pasta', onclick: () => abrirPasta(j.id) }) : null));
+    roda ? el('button', { textContent: 'Cancelar', onclick: () => api('POST', `jobs/${j.id}/cancel`) }) : null));
   if (roda) { const i = el('i'); if (pct != null) i.style.width = pct + '%'; d.append(el('div', { className: 'bar' + (pct == null ? ' ind' : '') }, i)); }
   if (j.status === 'erro') d.querySelector('small').style.color = 'var(--er)';
   return d;
@@ -42,11 +42,12 @@ async function poll() {
     if (j.type === 'importar' && j.status === 'pronto') { if (!P) { await abrir(j.projectId); if (j.warning) toast(j.warning); } }
     if (j.type === 'transcrever' && P?.id === j.projectId) await fimFala(j);
     if (j.type === 'traduzir' && P?.id === j.projectId) { if (j.status === 'pronto') toast('Legenda traduzida.'); else if (j.error) toast(j.error); }
+    if (j.type === 'exportar' && P?.id === j.projectId && j.status === 'pronto') await exportados();
     if (j.type === 'exportar') toast(j.status === 'pronto' ? 'Vídeo exportado: ' + j.file : j.error || 'Exportação cancelada.');
   }
   primeira = false;
   if (!P) $('#homeJobs').replaceChildren(...jobs.filter(j => j.type === 'importar' && (j.status === 'rodando' || j.status === 'erro')).map(cartao));
-  else { const l = jobs.filter(j => j.type === 'exportar' && j.projectId === P.id).reverse(); $('#exps').replaceChildren(...(l.length ? l.map(cartao) : [el('p', { className: 'dica', textContent: 'Os cortes exportados aparecem aqui.' })])); infoLegenda(); }
+  else { const l = jobs.filter(j => j.type === 'exportar' && j.projectId === P.id && j.status !== 'pronto').reverse(); $('#expJobs').replaceChildren(...l.map(cartao)); infoLegenda(); }
   if (jobs.some(j => j.status === 'rodando')) poll.t = setTimeout(poll, 600);
 }
 
@@ -56,7 +57,7 @@ const novo = o => { const v = clone(P.prefs || visual()); return { id: Math.rand
 async function abrir(id) {
   P = await api('GET', 'projects/' + id); await Render.ready; hist = []; peaks = P.hasAudio ? await fetch(`/media/${id}/peaks.json`).then(r => r.json()).catch(() => []) : [];
   $('#home').hidden = true; $('#ed').hidden = false; $('#pTitle').value = P.title; vid.src = `/media/${id}/video.mp4`;
-  P.heard ||= P.captionSource === 'whisper' ? [[0, P.duration]] : []; $('#fLang').value = P.lang; $('#fQual').value = P.quality === 'site' ? 'precisa' : P.quality; C = null; estilos();
+  P.heard ||= P.captionSource === 'whisper' ? [[0, P.duration]] : []; $('#fLang').value = P.lang; $('#fQual').value = P.quality === 'site' ? 'precisa' : P.quality; C = null; estilos(); exportados();
   for (const j of jobs) if (j.projectId === id && j.partes) partesOk.set(j.id, j.partes); // já veio junto com o projeto
   if (P.clips.length) escolher(P.clips[0]);
   else { // primeira abertura com a legenda do site: ouve e escreve de novo só os cortes achados
@@ -185,12 +186,66 @@ $('#srt').onchange = async e => { const f = e.target.files[0]; e.target.value = 
 
 /* ---------- abas e botões ---------- */
 function aba(g, t) { const n = $(`.tabs[data-g=${g}]`); for (const b of n.children) b.classList.toggle('on', b.dataset.t === t); for (const p of n.parentNode.querySelectorAll('[data-p]')) p.hidden = p.dataset.p !== t; }
-for (const n of $$('.tabs')) n.onclick = e => { if (e.target.dataset.t) { aba(n.dataset.g, e.target.dataset.t); sujo = true; } };
+for (const n of $$('.tabs')) n.onclick = e => { if (e.target.dataset.t) { aba(n.dataset.g, e.target.dataset.t); sujo = true; if (e.target.dataset.t === 'exp') exportados(); } };
 $('#bHome').onclick = home; $('#pTitle').oninput = e => { P.title = e.target.value; mudou(); }; $('#bUndo').onclick = desfazer; $('#bFind').onclick = () => achar(); $('#bDir').onclick = () => abrirPasta(); $('#bTroca').onclick = () => trocar();
 $('#bNew').onclick = () => { lembrar(); const s = clamp(vid.currentTime, 0, Math.max(0, P.duration - 2)), c = novo({ start: s, end: Math.min(P.duration, s + 30), title: 'Corte em ' + hms(s), manual: true }); P.clips.push(c); escolher(c); mudou(); };
 /* pasta onde os cortes são salvos */
 let pasta = {};
-const abrirPasta = id => api('POST', 'reveal' + (id ? '/' + id : '')).catch(e => toast(e.message));
+const abrirPasta = () => api('POST', 'reveal').catch(e => toast(e.message));
+
+/* ---------- mandar para as redes ---------- */
+const REDES = [
+  ['TikTok', 'https://www.tiktok.com/tiktokstudio/upload'], ['YouTube', 'https://www.youtube.com/upload'],
+  ['Instagram', 'https://www.instagram.com/'], ['Facebook', 'https://www.facebook.com/reels/create'],
+  ['Kwai', null], ['X', 'https://x.com/compose/post'], // o Kwai publica pelo celular
+];
+const COMUNS = new Set('que com para por uma uns umas dos das nos nas pelo pela mais mas como quando onde porque isso isto esse essa este esta esses essas aquele aquela aqui ali voce voces ele ela eles elas gente nosso nossa meu minha seu sua dele dela muito muita muitos tudo todo toda todos nada cada outro outra outros sobre entre sem ate depois antes entao tambem ainda agora hoje sempre nunca bem bom boa ser era foi sao esta estava estar tem tinha ter vai vou vamos fazer faz fez falar falando fala dizer disse pode posso quer quero sabe saber coisa coisas pessoa pessoas so ja nao sim qual quem tipo assim the and that this with have from they what your about just like when there para los las una como pero esto este porque muy todo'.split(' '));
+const semAcento = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+// Sugestão de texto: a frase do título e hashtags com as palavras que mais aparecem no corte.
+function textoPost(c) {
+  const ws = palavras(c).filter(w => w.w && w.e > c.start && w.s < c.end), n = {};
+  let t = (c.hook.on && c.hook.text.trim() || c.title).replace(/\s+/g, ' ');
+  if (/…$/.test(t)) { let f = ''; for (const w of ws) { if ((f + ' ' + w.w).length > 95) break; f += (f ? ' ' : '') + w.w; if (/[.?!…]$/.test(w.w) && f.length > 15) break; } if (f.length > 15) t = f.charAt(0).toUpperCase() + f.slice(1); }
+  for (const w of ws) { const k = semAcento(w.w); if (k.length > 4 && !COMUNS.has(k) && !/^\d+$/.test(k)) n[k] = (n[k] || 0) + 1 + (semAcento(t).includes(k) ? 1 : 0); }
+  const tags = Object.entries(n).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 4).map(x => '#' + x[0]);
+  return `${t}${credito()}\n\n${[...tags, '#cortes'].join(' ')}`;
+}
+
+/* aviso de direitos autorais, pela licença que o site informa */
+const ehCC = () => /creative commons/i.test(P.licenca || '');
+const credito = () => ehCC() ? `\n\nCréditos: ${P.uploader || 'autor original'} (CC BY)\nVídeo original: ${P.url}` : '';
+function avisoDireitos() {
+  const [k, t, d] = !P.url ? ['talvez', 'Não dá para saber', 'O vídeo veio do seu computador. Se não for seu, precisa de autorização.']
+    : P.licenca === undefined ? ['talvez', 'Conferindo os direitos autorais…', '']
+    : ehCC() ? ['nao', 'Liberado para usar (Creative Commons)', 'Precisa dar o crédito, que já está no texto.']
+    : ['sim', 'Tem direitos autorais', `É de ${P.uploader || 'outra pessoa'}. Se não for seu, peça autorização antes de publicar.`];
+  return el('div', { className: 'dirs ' + k }, el('b', { textContent: t }), d);
+}
+// Vídeos abertos em versões antigas não têm a licença gravada: pergunta ao site uma vez.
+async function buscaLicenca() {
+  if (!P?.url || P.licenca !== undefined || buscaLicenca.id === P.id) return; const p = P; buscaLicenca.id = p.id;
+  try { p.licenca = (await api('POST', `projects/${p.id}/licenca`)).licenca; } catch { p.licenca = null; }
+  if (P === p) exportados();
+}
+async function mandar(x, c, nome, url, texto, botao) {
+  let copiou = true; try { await navigator.clipboard.writeText(texto); } catch { copiou = false; }
+  if (url) window.open(url, '_blank', 'noopener');
+  setTimeout(() => api('POST', `projects/${P.id}/reveal`, { exp: x.id }).catch(e => toast(e.message)), url ? 1500 : 0); // a pasta abre por cima do navegador
+  toast(url ? `${copiou ? 'Texto copiado. ' : ''}Arraste o vídeo da pasta para a página do ${nome}.` : 'O Kwai publica pelo celular. Mande o vídeo da pasta para o seu telefone.');
+  if (c) { ((c.enviado ||= {})[x.id] ||= {})[nome] = Date.now(); botao.classList.add('ja'); mudou(); }
+}
+async function exportados() {
+  if (!P) return; buscaLicenca(); const id = P.id, l = (await api('GET', `projects/${id}/exports`).catch(() => [])).reverse(); if (P?.id !== id) return;
+  $('#expAjuda').textContent = l.length ? 'Clique na rede. A página de envio e a pasta abrem juntas: arraste o vídeo para a página e cole o texto com Ctrl+V.' : 'Os cortes exportados aparecem aqui, com os botões para mandar para as redes.';
+  $('#exps').replaceChildren(...l.map(x => {
+    const c = P.clips.find(c => c.id === x.clipId), t = el('textarea', { rows: 4, value: c ? c.post ?? textoPost(c) : x.title + credito() + '\n\n#cortes', ariaLabel: 'Texto da postagem' });
+    t.oninput = () => { if (c) { c.post = t.value; mudou(); } };
+    return el('div', { className: 'exp' }, el('b', { textContent: x.file.replace(/\.mp4$/, '') }), el('small', { textContent: new Date(x.when).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }), avisoDireitos(), t,
+      el('div', { className: 'redes' }, ...REDES.map(([nome, url]) => { const b = el('button', { textContent: nome, className: c?.enviado?.[x.id]?.[nome] ? 'ja' : '', onclick: () => mandar(x, c, nome, url, t.value, b) }); return b; })),
+      el('div', { className: 'lin' }, el('button', { textContent: 'Copiar texto', onclick: async () => { try { await navigator.clipboard.writeText(t.value); toast('Texto copiado.'); } catch { t.select(); toast('Aperte Ctrl+C para copiar.'); } } }),
+        el('button', { textContent: 'Ver na pasta', onclick: () => api('POST', `projects/${P.id}/reveal`, { exp: x.id }).catch(e => toast(e.message)) })));
+  }));
+}
 const mostraPasta = p => { pasta = p; $('#dirTx').textContent = p.exportDir; $('#bTroca').hidden = !p.podeEscolher; };
 async function trocar() { $('#bTroca').disabled = true; try { const p = await api('POST', 'pasta'); mostraPasta(p); if (!p.cancelou) toast('Os próximos cortes vão para essa pasta.'); return !p.cancelou; } catch (e) { toast(e.message); return false; } finally { $('#bTroca').disabled = false; } }
 const temPasta = async () => pasta.escolhida || !pasta.podeEscolher || trocar(); // pergunta só na primeira exportação

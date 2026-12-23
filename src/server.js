@@ -38,8 +38,8 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
   async function importar(j, { url, lang, quality, nome, arquivo }) {
     const id = j.projectId, dir = pdir(id); let ok = false;
     try {
-      let src = arquivo, title = nome?.replace(/\.[^.]+$/, ''), words = null, uploader;
-      if (url) ({ file: src, title, words, uploader } = await M.baixar(url, dir, TOOLS, lang, j));
+      let src = arquivo, title = nome?.replace(/\.[^.]+$/, ''), words = null, uploader, licenca = null, canal = null;
+      if (url) ({ file: src, title, words, uploader, licenca, canal } = await M.baixar(url, dir, TOOLS, lang, j));
       j.title = title; j.progress = null;
       const video = path.join(dir, 'video.mp4'), i = await M.normalizar(src, video, j);
       fs.rmSync(src, { force: true });
@@ -47,7 +47,7 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
       j.stage = 'Lendo o áudio'; j.progress = null;
       if (i.acodec) await M.peaks(video, path.join(dir, 'peaks.json'), j);
       await M.thumb(video, path.join(dir, 'thumb.jpg'), Math.min(i.duration * 0.2, 60), j).catch(() => {});
-      const p = { id, title: title || 'Vídeo sem nome', url: url || null, uploader: uploader || null, created: Date.now(), duration: i.duration, width: i.width, height: i.height, hasAudio: !!i.acodec, lang, quality, words: words || [], clips: [], captionSource: words ? 'site' : null, heard: [] };
+      const p = { id, title: title || 'Vídeo sem nome', url: url || null, uploader: uploader || null, licenca, canal, created: Date.now(), duration: i.duration, width: i.width, height: i.height, hasAudio: !!i.acodec, lang, quality, words: words || [], clips: [], captionSource: words ? 'site' : null, heard: [] };
       save(p); ok = true;
       if (!words && i.acodec) {
         // Se a transcrição falhar, o vídeo continua aberto e dá para cortar sem legenda.
@@ -56,6 +56,14 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
         save(p);
       }
     } finally { if (!ok) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
+  }
+
+  // Abre a pasta com o vídeo já selecionado.
+  function mostrar(dir, file) {
+    const f = path.join(dir, file || ''), tem = !!file && fs.existsSync(f);
+    if (!fs.existsSync(dir)) throw new Error(`A pasta ${dir} não foi encontrada.`);
+    const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [tem ? `/select,"${f}"` : `"${dir}"`]] : process.platform === 'darwin' ? ['open', tem ? ['-R', f] : [dir]] : ['xdg-open', [dir]];
+    spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).on('error', () => {}).unref();
   }
 
   const corpo = async (req, max = 3e7) => { let n = 0; const a = []; for await (const c of req) { n += c.length; if (n > max) throw new Error('grande demais'); a.push(c); } return Buffer.concat(a).toString('utf8'); };
@@ -142,6 +150,17 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
           save(p);
         }))));
       }
+      // Vídeos já exportados deste projeto que continuam na pasta.
+      case 'GET projects/exports': return send((load(id).exports || []).filter(x => fs.existsSync(path.join(x.dir, x.file))));
+      case 'POST projects/licenca': {
+        const p = load(id); if (!p.url) return send({ licenca: null });
+        const licenca = await M.licenca(p.url, TOOLS), q = load(id); q.licenca = licenca; save(q); return send({ licenca });
+      }
+      case 'POST projects/reveal': {
+        const b = JSON.parse(await corpo(req)), x = (load(id).exports || []).find(x => x.id === b.exp);
+        if (!x) return send({ error: 'Não encontrei esse vídeo.' }, 404);
+        mostrar(x.dir, x.file); return send({});
+      }
       case 'POST projects/export': {
         const b = JSON.parse(await corpo(req)), p = load(id), destino = exportDir;
         if (!cfg.exportDir) fs.mkdirSync(destino, { recursive: true });
@@ -153,17 +172,12 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
             for (let n = 2; fs.existsSync(out); n++) out = path.join(destino, `${base} ${n}.mp4`);
             await M.exportar(p, path.join(pdir(id), 'video.mp4'), b, out, path.join(pdir(id), 'tmp-' + j.id), j);
             j.file = path.basename(out); j.dir = destino;
+            const q = load(id); q.exports = [...(q.exports || []), { id: j.id, clipId: b.clipId, title: String(b.title), file: j.file, dir: destino, when: Date.now() }].slice(-200); save(q);
           });
           fila = r.catch(() => {}); return r;
         })));
       }
-      case 'POST reveal': {
-        const j = jobs.get(id), dir = j?.dir || exportDir, f = path.join(dir, j?.file || ''), tem = !!j?.file && fs.existsSync(f);
-        if (!tem && !cfg.exportDir) fs.mkdirSync(exportDir, { recursive: true });
-        if (!fs.existsSync(dir)) return send({ error: `A pasta ${dir} não foi encontrada.` }, 400);
-        const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [tem ? `/select,"${f}"` : `"${dir}"`]] : process.platform === 'darwin' ? ['open', tem ? ['-R', f] : [dir]] : ['xdg-open', [dir]];
-        spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).on('error', () => {}).unref(); return send({});
-      }
+      case 'POST reveal': { if (!cfg.exportDir) fs.mkdirSync(exportDir, { recursive: true }); mostrar(exportDir); return send({}); }
     }
     send({ error: 'não encontrado' }, 404);
   }

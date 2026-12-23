@@ -81,9 +81,15 @@ async function baixar(url, dir, toolsDir, lang, job) {
       if (f) words = C.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     } catch (e) { if (job.cancelled) throw e; }
   }
-  return { file: path.join(dir, file), title: info.title, words: words?.length ? words : null, uploader: info.uploader };
+  return { file: path.join(dir, file), title: info.title, words: words?.length ? words : null, uploader: info.uploader || info.channel, licenca: info.license || null, canal: info.channel_url || info.uploader_url || null };
 }
 
+// Só pergunta a licença do vídeo ao site, sem baixar nada.
+async function licenca(url, toolsDir) {
+  const job = {}, bin = await T.ytdlp(toolsDir, job), dn = T.deno(); let r = null;
+  await run(bin, ['--no-playlist', '--no-warnings', ...(dn ? ['--js-runtimes', 'deno:' + dn] : []), '--skip-download', '--print', '@L %(license)s', '--', url], { job, env: { PYTHONIOENCODING: 'utf-8' }, onLine: l => { if (l.startsWith('@L ')) r = l.slice(3).trim(); } });
+  return !r || r === 'NA' ? null : r;
+}
 const FALA = {
   rapida: { model: 'onnx-community/whisper-base_timestamped', dtype: 'q8' },
   precisa: { model: 'onnx-community/whisper-small_timestamped', dtype: 'q8' },
@@ -190,4 +196,4 @@ async function exportar(proj, video, c, out, tmp, job) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
 }
 const thumb = (v, out, t, job) => run(ffmpeg, ['-v', 'error', '-y', '-ss', String(t), '-i', v, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out], { job });
-module.exports = { probe, normalizar, peaks, baixar, transcrever, traduzir, exportar, thumb };
+module.exports = { probe, normalizar, peaks, baixar, transcrever, traduzir, exportar, thumb, licenca };
