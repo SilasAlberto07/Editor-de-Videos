@@ -1,16 +1,60 @@
-name: Gerar instalador
+# Monta o instalador do Windows e publica a versão no repositório público Editor-de-Videos-publico.
+# Roda sozinho quando a versão do package.json muda ("npm run release"). Também dá para rodar na mão:
+# aba Actions -> Publicar versão -> Run workflow.
+# Precisa do segredo PUBLICO_TOKEN (chave com "Contents: Read and write" só no Editor-de-Videos-publico).
+# Sem o segredo ele ainda monta o instalador, que fica para baixar no fim da página da execução.
+name: Publicar versão
 on:
-  workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [package.json, .github/workflows/instalador.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: publicar
+env:
+  PUBLICO: SilasAlberto07/Editor-de-Videos-publico
 jobs:
   windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: npm ci
-      - run: npm run dist
-      - uses: actions/upload-artifact@v4
-        with: { name: Editor-de-Videos-Instalador, path: dist/*.exe }
+        with: { node-version: 24, cache: npm }
+      - name: Instalar dependências
+        run: npm ci
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Montar o instalador
+        run: npm run dist
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: false }
+      - name: Guardar o instalador nesta execução
+        uses: actions/upload-artifact@v4
+        with:
+          name: Editor-de-Videos-instalador
+          path: dist/*-Setup-*.exe
+          retention-days: 14
+          compression-level: 0
+      - name: Publicar para os clientes
+        env:
+          GH_TOKEN: ${{ secrets.PUBLICO_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Falta o segredo PUBLICO_TOKEN. O instalador $V foi montado, mas não foi publicado."
+            exit 0
+          fi
+          gh repo view "$PUBLICO" > /dev/null || { echo "::error::A chave PUBLICO_TOKEN não alcança o repositório $PUBLICO."; exit 1; }
+          if [ "$(gh release view "v$V" --repo "$PUBLICO" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::warning::A versão $V já está publicada. Para lançar outra, use npm run release."
+            exit 0
+          fi
+          gh release delete "v$V" --repo "$PUBLICO" --yes 2>/dev/null || true
+          # rascunho: os clientes só enxergam depois que todos os arquivos subirem
+          gh release create "v$V" --repo "$PUBLICO" --draft --target main --title "Editor de Vídeos $V" \
+            --notes "Baixe o arquivo Editor-de-Videos-Setup-$V.exe. Quem já tem o programa recebe a atualização sozinho." \
+            dist/*-Setup-*.exe dist/*-Setup-*.exe.blockmap dist/latest.yml
+          gh release edit "v$V" --repo "$PUBLICO" --draft=false --latest

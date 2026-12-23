@@ -4,7 +4,7 @@
 <link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css"></head>
 <body>
 <main id="home">
-  <header class="marca"><img src="logo.svg" alt="" width="34" height="34"><b>Editor de Vídeos</b></header>
+  <header class="marca"><img src="logo.svg" alt="" width="34" height="34"><b>Editor de Vídeos</b><span class="sp"></span><span class="upd"></span><small id="ver"></small><button id="bVer" class="lk" hidden>Procurar atualização</button></header>
   <section class="entrada">
     <h1>Cole o link. Saia com os cortes.</h1>
     <form id="fLink"><input id="url" type="text" placeholder="https://www.youtube.com/watch?v=…" aria-label="Link do vídeo" autocomplete="off" spellcheck="false"><button class="pri">Buscar vídeo</button></form>
@@ -21,7 +21,7 @@
 </main>
 
 <main id="ed" hidden>
-  <header class="topo"><button id="bHome" class="lk" title="Voltar para a tela inicial"><img src="logo.svg" alt="" width="24" height="24"> Vídeos</button><input id="pTitle" aria-label="Nome do projeto"><span id="saved"></span>
+  <header class="topo"><button id="bHome" class="lk" title="Voltar para a tela inicial"><img src="logo.svg" alt="" width="24" height="24"> Vídeos</button><input id="pTitle" aria-label="Nome do projeto"><span id="saved"></span><span class="upd"></span>
     <button id="bUndo" title="Desfazer (Ctrl+Z)">Desfazer</button><button id="bAll">Exportar todos</button><button id="bExp" class="pri">Exportar corte</button></header>
   <aside class="esq">
     <nav class="tabs" data-g="l"><button data-t="cortes" class="on">Cortes</button><button data-t="texto">Texto</button></nav>
