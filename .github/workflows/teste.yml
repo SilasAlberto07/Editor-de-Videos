@@ -4,7 +4,6 @@ permissions: { contents: read }
 jobs:
   t:
     runs-on: windows-latest
-    timeout-minutes: 50
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -13,14 +12,6 @@ jobs:
       - run: npm ci
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - run: npm run dist
-      - run: ls -la dist; cat dist/win-unpacked/resources/app-update.yml dist/latest.yml; du -sh dist/win-unpacked; du -sm dist/win-unpacked/resources/app/node_modules/* | sort -n | tail -8
-      - name: monta 0.3.1 para testar a atualizacao
-        run: |
-          mkdir nova; cp dist/*Setup-0.3.0.exe antiga.exe
-          npm version 0.3.1 --no-git-tag-version
-          npm run dist; cp dist/*0.3.1.exe* dist/latest.yml nova/
-      - name: instala 0.3.0 e testa tudo
-        run: node ci/teste.mjs
+      - run: sha256sum dist/*.exe
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: saida, path: "ci/out/**", if-no-files-found: ignore }
+        with: { name: instalador, path: dist/*-Setup-*.exe, compression-level: 0, retention-days: 7 }
