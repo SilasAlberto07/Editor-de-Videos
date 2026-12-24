@@ -27,15 +27,17 @@
     <nav class="tabs" data-g="l"><button data-t="cortes" class="on">Cortes</button><button data-t="texto">Texto</button></nav>
     <div data-p="cortes" class="pane">
       <div class="gerar"><select id="alvo" aria-label="Duração dos cortes"><option value="15,30">15 a 30 s</option><option value="30,60" selected>30 a 60 s</option><option value="61,90">61 a 90 s</option><option value="90,180">1,5 a 3 min</option></select><button id="bFind">Achar cortes</button></div>
+      <input id="tema" type="text" maxlength="200" placeholder="Tema (opcional). Ex.: família, dinheiro" aria-label="Tema dos cortes" hidden>
+      <p class="dica" id="iaTx"></p><div id="acharJobs"></div>
       <div id="clips"></div><button id="bNew" class="cheio">Novo corte a partir daqui</button>
     </div>
     <div data-p="texto" class="pane" hidden><p class="dica">Clique para ir até a palavra. Clique duas vezes para corrigir. Apague tudo para esconder a palavra.</p><div id="words"></div>
       <div id="noCap"><p>Este trecho está sem legenda. Na aba Legenda, clique em "Escrever este corte" para escrever a fala.</p></div>
       <div class="lin"><button id="bSrt">Importar .srt</button><input id="srt" type="file" accept=".srt,.vtt,.json3" hidden></div></div>
   </aside>
-  <section class="palco"><canvas id="cv" aria-label="Prévia do corte. Arraste para enquadrar."></canvas><video id="vid" playsinline preload="auto" hidden></video><video id="vid2" playsinline preload="auto" muted hidden></video></section>
+  <section class="palco"><canvas id="cv" aria-label="Prévia do corte. Arraste para enquadrar."></canvas><video id="vid" playsinline preload="auto" hidden></video><video id="vid2" playsinline preload="auto" muted hidden></video><audio id="mus" loop preload="auto"></audio></section>
   <aside class="dir">
-    <nav class="tabs" data-g="r"><button data-t="leg" class="on">Legenda</button><button data-t="quad">Quadro</button><button data-t="tit">Título</button><button data-t="exp">Exportados</button></nav>
+    <nav class="tabs" data-g="r"><button data-t="leg" class="on">Legenda</button><button data-t="quad">Quadro</button><button data-t="tit">Título</button><button data-t="fx">Efeitos</button><button data-t="mus">Música</button><button data-t="exp">Prontos</button></nav>
     <div data-p="leg" class="pane">
       <div class="rot">Escrever o que é falado</div>
       <div class="lin"><label class="fd">Idioma da fala <select id="fLang"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option><option value="fr">Francês</option><option value="it">Italiano</option><option value="de">Alemão</option></select></label><label class="fd">Qualidade <select id="fQual"><option value="rapida">Rápida</option><option value="precisa" selected>Precisa</option><option value="maxima">Máxima</option></select></label></div>
@@ -47,6 +49,9 @@
       <div id="iaJobs"></div><hr>
       <label class="ck"><input type="checkbox" data-k="cap.on"> Mostrar legenda</label>
       <div id="styles"></div>
+      <div class="rot">Fonte</div><div id="fontes"></div>
+      <div class="lin"><button id="bFonte">Usar fonte do computador</button><button id="bFonteDel" hidden>Excluir esta fonte</button></div><input id="fonteArq" type="file" accept=".ttf,.otf" hidden>
+      <label class="fd">Animação <select data-k="cap.anim"><option value="">Sem animação</option><option value="pop">Pop na entrada</option><option value="sobe">Sobe na entrada</option><option value="surge">Aparece suave</option><option value="pulo">Pulo na palavra falada</option></select></label>
       <label class="fd">Tamanho <input type="range" min="40" max="150" data-k="cap.size"></label>
       <label class="fd">Altura na tela <input type="range" min="0.08" max="0.94" step="0.005" data-k="cap.y"></label>
       <label class="fd">Palavras por vez <input type="range" min="1" max="8" data-k="cap.max"></label>
@@ -73,6 +78,7 @@
         <button id="bInverte" class="cheio">Trocar de lugar</button>
         <label class="ck"><input type="checkbox" data-k="split.line"> Linha entre as partes</label>
       </div>
+      <div id="segueBox"><label class="ck"><input type="checkbox" data-k="seguir"> Seguir o rosto de quem fala</label><p class="dica" id="segueTx"></p><div id="rostoJobs"></div></div>
       <label class="fd">Zoom <input type="range" min="1" max="4" step="0.01" data-k="zoom"></label>
       <label class="fd">Esquerda e direita <input type="range" min="0" max="1" step="0.005" data-k="x"></label>
       <label class="fd">Cima e baixo <input type="range" min="0" max="1" step="0.005" data-k="y"></label>
@@ -90,6 +96,30 @@
       <hr><label class="fd">Seu @ no vídeo <input type="text" data-k="handle" placeholder="@seucanal" maxlength="40"></label>
       <button id="bApply" class="cheio">Usar este visual em todos os cortes</button>
     </div>
+    <div data-p="fx" class="pane" hidden>
+      <div class="rot">Filtro de cor</div><div id="filtros"></div>
+      <label class="fd" id="forcaL">Força do filtro <input type="range" min="0.1" max="1" step="0.05" data-k="fx.forca"></label>
+      <div class="rot">Movimento</div><div class="seg" data-s="fx.zoom"><button data-v="">Sem zoom</button><button data-v="lento">Zoom lento</button><button data-v="frases">Zoom nas frases</button></div>
+      <label class="ck"><input type="checkbox" data-k="fx.tremida"> Tremida no começo das frases</label>
+      <label class="ck"><input type="checkbox" data-k="fx.flash"> Flash no começo das frases</label>
+      <hr><div class="rot">Estilo</div>
+      <label class="ck"><input type="checkbox" data-k="fx.vinheta"> Bordas escuras</label>
+      <label class="ck"><input type="checkbox" data-k="fx.grao"> Granulado de filme</label>
+      <label class="ck"><input type="checkbox" data-k="fx.vhs"> Fita antiga (VHS)</label>
+      <hr><div class="lin"><label class="ck"><input type="checkbox" data-k="fx.barra"> Barra de progresso</label><label class="cor">Cor <input type="color" data-k="fx.barraCor"></label></div>
+      <button id="bFxTira" class="cheio">Tirar todos os efeitos</button><button id="bFxTodos" class="cheio">Usar estes efeitos em todos os cortes</button>
+    </div>
+    <div data-p="mus" class="pane" hidden>
+      <div class="rot">Música de fundo</div><div id="musicas"></div><div id="musJobs"></div>
+      <button id="bMus" class="cheio">Usar música do computador</button><input id="musArq" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" hidden>
+      <div id="musOp"><label class="fd">Volume da música <input type="range" min="0.05" max="1" step="0.05" data-k="musica.vol"></label>
+      <label class="ck"><input type="checkbox" data-k="musica.baixa"> Abaixar quando alguém fala</label>
+      <label class="ck"><input type="checkbox" data-k="musica.fade"> Entrar e sair aos poucos</label>
+      <label class="fd"><span id="musIniTx">Começar em 0:00</span> <input type="range" min="0" step="1" data-k="musica.ini"></label>
+      <button id="bMusTodos" class="cheio">Usar esta música em todos os cortes</button></div>
+      <hr><div class="rot">Mais músicas</div><p class="aj">As trilhas do programa são originais e livres para usar. Se quiser outras, baixe em um destes sites, confira a licença e adicione aqui.</p>
+      <div class="lin"><button data-site="https://pixabay.com/music/">Pixabay Music</button><button data-site="https://www.youtube.com/audiolibrary">Biblioteca do YouTube</button></div>
+    </div>
     <div data-p="exp" class="pane" hidden><div class="rot">Salvar os cortes em</div><p id="dirTx"></p><button id="bTroca" class="cheio">Trocar pasta</button><hr><div id="expJobs"></div><p class="dica" id="expAjuda"></p><div id="exps"></div><button id="bDir" class="cheio">Abrir a pasta</button></div>
   </aside>
   <footer class="tl">
@@ -98,6 +128,16 @@
     <canvas id="tl"></canvas><canvas id="ov" title="Vídeo inteiro"></canvas>
   </footer>
 </main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="fxCor" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1"><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter><filter id="fxR" color-interpolation-filters="sRGB"><feColorMatrix values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0"/></filter><filter id="fxG" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0"/></filter><filter id="fxB" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter></svg>
+<dialog id="dIA"><form method="dialog" id="fIA">
+  <h2>IA que entende o assunto</h2>
+  <p>Ela lê a conversa inteira e corta onde a história começa e onde a ideia fecha.</p>
+  <ol><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Abra o site do Google</a> e entre na sua conta.</li><li>Clique em <b>Create API key</b> e copie a chave.</li><li>Cole aqui embaixo.</li></ol>
+  <input id="iaChave" type="password" placeholder="Cole a chave aqui" aria-label="Chave da IA do Google" autocomplete="off" spellcheck="false">
+  <p class="erro" id="iaErr" role="alert"></p>
+  <p class="dica">Só o texto da fala é enviado, nunca o vídeo. No plano gratuito, o Google pode usar esse texto para melhorar os produtos dele. A chave fica guardada só neste computador.</p>
+  <div class="lin"><button type="button" id="iaFora">Cancelar</button><button type="button" id="iaTira" hidden>Desligar a IA</button><button class="pri" id="iaOk">Ligar a IA</button></div>
+</form></dialog>
 <div id="toast" role="status"></div>
-<script src="highlights.js"></script><script src="render.js"></script><script src="app.js"></script>
+<script src="highlights.js"></script><script src="effects.js"></script><script src="render.js"></script><script src="music.js"></script><script src="app.js"></script>
 </body></html>

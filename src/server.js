@@ -3,10 +3,10 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { pipeline } = require('stream/promises');
 // No Windows é preciso encerrar também os processos filhos do programa.
 const matar = c => { if (!c) return; if (process.platform === 'win32') spawn('taskkill', ['/PID', String(c.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {}); else c.kill(); };
-const M = require('./media'), C = require('./captions');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.json': 'application/json' };
+const M = require('./media'), C = require('./captions'), IA = require('./assunto');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.otf': 'font/otf', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.json': 'application/json' };
 
-function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 0 }) {
+function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, cofre = { guardar: t => t, abrir: t => t }, port = 0 }) {
   const PROJ = path.join(dataDir, 'projetos'), TOOLS = path.join(dataDir, 'ferramentas'), MODELS = path.join(dataDir, 'modelos');
   fs.mkdirSync(PROJ, { recursive: true });
   // Vídeos para a segunda parte da tela dividida: ficam numa lista que serve para todos os projetos.
@@ -18,7 +18,9 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
   let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch {}
   let exportDir = cfg.exportDir || padrao;
   const gravavel = d => { const t = path.join(d, '.teste-' + crypto.randomBytes(4).toString('hex')); try { fs.writeFileSync(t, ''); fs.rmSync(t); return true; } catch { return false; } };
-  const pasta = () => ({ exportDir, escolhida: !!cfg.exportDir, podeEscolher: !!escolherPasta });
+  const pasta = () => ({ exportDir, escolhida: !!cfg.exportDir, podeEscolher: !!escolherPasta, ia: !!chaveIA() });
+  const chaveIA = () => { try { return cfg.chaveIA ? cofre.abrir(cfg.chaveIA) : ''; } catch { return ''; } };
+  const gravarCfg = n => { fs.writeFileSync(CFG + '.tmp', JSON.stringify(n)); fs.renameSync(CFG + '.tmp', CFG); cfg = n; };
   const jobs = new Map(); let fila = Promise.resolve(), filaIA = Promise.resolve();
   // Um modelo de IA por vez, para não travar o computador.
   const naVezIA = (j, fn) => { const r = filaIA.then(() => { if (j.cancelled) throw new Error('cancelado'); return fn(); }); filaIA = r.catch(() => {}); return r; };
@@ -84,6 +86,21 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
   }
   const linkValido = s => { try { const u = new URL(String(s).trim()); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
 
+  // Músicas de fundo: as trilhas originais do programa e as da pessoa.
+  const MUSICAS = path.join(dataDir, 'musicas'), TRILHAS = path.join(__dirname, '..', 'public', 'musicas'); fs.mkdirSync(MUSICAS, { recursive: true });
+  const PRONTAS = [['conversa', 'Conversa leve', 40], ['lofi', 'Lo-fi calmo', 49.2308], ['motivacao', 'Motivação', 48.8136], ['emocao', 'Emoção', 56.4706], ['suspense', 'Suspense', 45.7143], ['tecnologia', 'Tecnologia', 34.2857], ['batida', 'Batida', 41.1429], ['alegre', 'Alegre', 34.2857]].map(([id, title, duration]) => ({ id, title, duration, pronta: true, url: `/musicas/${id}.ogg`, file: path.join(TRILHAS, id + '.ogg') }));
+  const musicas = () => [...fs.readdirSync(MUSICAS).filter(n => n.endsWith('.json')).flatMap(n => { try { const m = JSON.parse(fs.readFileSync(path.join(MUSICAS, n), 'utf8')); return [{ ...m, url: `/musicas-minhas/${m.id}.m4a`, file: path.join(MUSICAS, m.id + '.m4a') }]; } catch { return []; } }).sort((a, b) => b.created - a.created), ...PRONTAS];
+  async function guardarMusica(j, nome, arq) {
+    const mid = j.musicaId, dst = path.join(MUSICAS, mid + '.m4a');
+    try { const duration = await M.musica(arq, dst, j); fs.writeFileSync(path.join(MUSICAS, mid + '.json'), JSON.stringify({ id: mid, title: nome.replace(/\.[^.]+$/, '').slice(0, 120), duration, created: Date.now() })); }
+    catch (e) { fs.rmSync(dst, { force: true }); if (j.cancelled || !e.tail) throw e; console.error(e.tail); throw new Error('Não consegui abrir essa música. Use um arquivo MP3, WAV ou M4A.'); }
+    finally { fs.rmSync(arq, { force: true }); }
+  }
+
+  // Fontes que a pessoa trouxe do computador.
+  const FONTES = path.join(dataDir, 'fontes'); fs.mkdirSync(FONTES, { recursive: true });
+  const fontes = () => fs.readdirSync(FONTES).filter(n => n.endsWith('.json')).flatMap(n => { try { return [JSON.parse(fs.readFileSync(path.join(FONTES, n), 'utf8'))]; } catch { return []; } });
+
   const corpo = async (req, max = 3e7) => { let n = 0; const a = []; for await (const c of req) { n += c.length; if (n > max) throw new Error('grande demais'); a.push(c); } return Buffer.concat(a).toString('utf8'); };
   function arquivo(req, res, f) {
     let st; try { st = fs.statSync(f); if (!st.isFile()) throw 0; } catch { res.writeHead(404).end(); return; }
@@ -116,8 +133,7 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
         const d = await escolherPasta(fs.existsSync(exportDir) ? exportDir : undefined);
         if (!d) return send({ ...pasta(), cancelou: true });
         if (!gravavel(d)) return send({ error: 'Não consigo salvar nessa pasta. Escolha outra.' }, 400);
-        const n = { ...cfg, exportDir: d }; fs.writeFileSync(CFG + '.tmp', JSON.stringify(n)); fs.renameSync(CFG + '.tmp', CFG);
-        cfg = n; exportDir = d; return send(pasta());
+        gravarCfg({ ...cfg, exportDir: d }); exportDir = d; return send(pasta());
       }
       case 'GET atualizacao': return send(atualizacao ? atualizacao.estado() : { estado: 'dev' });
       case 'POST atualizacao': return send(atualizacao ? await atualizacao.verificar() : { estado: 'dev' });
@@ -140,6 +156,23 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
         try { await pipeline(req, fs.createWriteStream(f)); } catch (e) { fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); throw e; }
         return send(vis(job('importar', { projectId: pid, title: nome }, j => importar(j, { nome, arquivo: f, lang: idioma(u.searchParams.get('lang')), quality: qual(u.searchParams.get('quality')) }))));
       }
+      case 'GET musicas': return send(musicas().map(({ file, ...x }) => x));
+      case 'PUT musicas': {
+        const nome = path.basename(u.searchParams.get('name') || 'musica.mp3'), mid = 'm' + crypto.randomBytes(6).toString('hex'), f = path.join(MUSICAS, mid + '.tmp');
+        try { await pipeline(req, fs.createWriteStream(f)); } catch (e) { fs.rmSync(f, { force: true }); throw e; }
+        return send(vis(job('musica', { musicaId: mid, title: nome }, j => guardarMusica(j, nome, f))));
+      }
+      case 'DELETE musicas': { const m = musicas().find(m => m.id === id && !m.pronta); if (m) for (const n of ['.json', '.m4a']) fs.rmSync(path.join(MUSICAS, m.id + n), { force: true, maxRetries: 8, retryDelay: 250 }); return send({}); }
+      case 'GET fontes': return send(fontes());
+      case 'PUT fontes': {
+        const a = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e7) return send({ error: 'Essa fonte é grande demais.' }, 400); a.push(c); }
+        const d = Buffer.concat(a), m = d.subarray(0, 4).toString('latin1'), i = JSON.parse(u.searchParams.get('info'));
+        if (!['\0\x01\0\0', 'OTTO', 'true'].includes(m)) return send({ error: 'Use um arquivo de fonte .ttf ou .otf.' }, 400);
+        const v = (x, lo, hi) => { if (!(+x >= lo && +x <= hi)) throw new Error('fonte inválida'); return +x; }, nome = s => String(s).replace(/[\\{}\x00-\x1f]/g, '').slice(0, 100), fid = crypto.randomBytes(6).toString('hex');
+        const o = { id: fid, nome: nome(i.nome), ass: nome(i.ass), b: i.b ? 1 : 0, asc: v(i.asc, .1, 5), desc: v(i.desc, 0, 5), cap: v(i.cap, .1, 3), file: fid + (m === 'OTTO' ? '.otf' : '.ttf') };
+        fs.writeFileSync(path.join(FONTES, o.file), d); fs.writeFileSync(path.join(FONTES, fid + '.json'), JSON.stringify(o)); return send(o);
+      }
+      case 'DELETE fontes': { const x = fontes().find(x => x.id === id); if (x) for (const n of [x.file, x.id + '.json']) fs.rmSync(path.join(FONTES, path.basename(n)), { force: true }); return send({}); }
       case 'GET apoio': return send(fs.readdirSync(APOIO).map(apoio).filter(Boolean).map(({ file, ...x }) => x).sort((x, y) => y.created - x.created));
       case 'POST apoio': {
         const b = JSON.parse(await corpo(req)), url = linkValido(b.url); if (!url) return send({ error: 'Cole um link completo, começando com https://' }, 400);
@@ -161,6 +194,23 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
       }
       case 'DELETE projects': fs.rmSync(pdir(id), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); return send({});
       case 'POST projects/captions': { const w = C.parse(await corpo(req)); if (!w.length) return send({ error: 'Não encontrei legendas nesse arquivo. Use .srt ou .vtt.' }, 400); return send({ words: w }); }
+      case 'POST ia': {
+        const ch = String(JSON.parse(await corpo(req)).chave || '').trim(); if (!/^[\w.\-]{20,300}$/.test(ch)) return send({ error: 'Essa chave parece incompleta. Copie de novo no site do Google.' }, 400);
+        try { await IA.testarChave(ch); } catch (e) { return send({ error: e.chave || e.rede ? e.message : 'Não consegui conferir a chave agora. Tente de novo.' }, 400); }
+        gravarCfg({ ...cfg, chaveIA: cofre.guardar(ch) }); return send(pasta());
+      }
+      case 'DELETE ia': { const { chaveIA: _, ...n } = cfg; gravarCfg(n); return send(pasta()); }
+      case 'POST projects/achar': {
+        const b = JSON.parse(await corpo(req)), p = load(id), ch = chaveIA(), min = +b.min, max = +b.max;
+        if (!ch) return send({ error: 'Ligue a IA antes de usar.' }, 400);
+        if (!Array.isArray(b.frases) || !b.frases.length || !(min > 0 && max > min)) return send({ error: 'Este vídeo não tem fala para a IA entender.' }, 400);
+        return send(vis(job('achar', { projectId: id, title: 'Achar cortes', partes: [] }, async j => { j.partes = await IA.acharCortes(ch, { titulo: p.title, frases: b.frases, min, max, tema: String(b.tema || '').trim().slice(0, 200) }, j); })));
+      }
+      case 'POST projects/rostos': {
+        const b = JSON.parse(await corpo(req)), p = load(id), trechos = (b.trechos || []).slice(0, 200).map(t => ({ id: String(t.id), s: Math.max(0, +t.s), e: Math.min(p.duration, +t.e) })).filter(t => t.e > t.s);
+        if (!trechos.length) return send({ error: 'Corte vazio.' }, 400);
+        return send(vis(job('rostos', { projectId: id, title: 'Seguir o rosto', partes: [] }, j => naVezIA(j, () => M.rostos(p, path.join(pdir(id), 'video.mp4'), trechos, pdir(id), j, x => j.partes.push(x))))));
+      }
       case 'GET jobs/partes': return send(jobs.get(id)?.partes || []);
       case 'POST projects/transcribe': {
         const b = JSON.parse(await corpo(req)), dir = pdir(id), p0 = load(id), lang = idioma(b.lang), quality = qual(b.quality);
@@ -201,7 +251,8 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
             if (j.cancelled) throw new Error('cancelado');
             const base = limpo(b.title); let out = path.join(destino, base + '.mp4');
             for (let n = 2; fs.existsSync(out); n++) out = path.join(destino, `${base} ${n}.mp4`);
-            await M.exportar(p, path.join(pdir(id), 'video.mp4'), b, out, path.join(pdir(id), 'tmp-' + j.id), j, b.split?.fonte === 'outro' && b.split.apoio ? apoio(b.split.apoio) : null);
+            const trilha = b.musica?.id ? musicas().find(m => m.id === b.musica.id) : null; if (b.musica?.id && !trilha) throw new Error('A música deste corte não foi encontrada. Escolha outra na aba Música.');
+            await M.exportar(p, path.join(pdir(id), 'video.mp4'), b, out, path.join(pdir(id), 'tmp-' + j.id), j, b.split?.fonte === 'outro' && b.split.apoio ? apoio(b.split.apoio) : null, FONTES, trilha);
             j.file = path.basename(out); j.dir = destino;
             const q = load(id); q.exports = [...(q.exports || []), { id: j.id, clipId: b.clipId, title: String(b.title), file: j.file, dir: destino, when: Date.now() }].slice(-200); save(q);
           });
@@ -220,6 +271,8 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (P.startsWith('/api/')) return await api(req, res, u);
       if (P.startsWith('/media/')) { const [, , id, f] = P.split('/'); if (!['video.mp4', 'thumb.jpg', 'peaks.json'].includes(f)) return res.writeHead(404).end(); return arquivo(req, res, path.join(pdir(id), f)); }
+      if (P.startsWith('/musicas-minhas/')) return arquivo(req, res, path.join(MUSICAS, path.basename(P)));
+      if (P.startsWith('/fontes-minhas/')) return arquivo(req, res, path.join(FONTES, path.basename(P)));
       if (P.startsWith('/apoio/')) return arquivo(req, res, path.join(adir(P.split('/')[2]), 'video.mp4'));
       if (P.startsWith('/saida/')) return arquivo(req, res, path.join(exportDir, path.basename(P)));
       const pub = path.join(__dirname, '..', 'public'), f = path.join(pub, P === '/' ? 'index.html' : P);

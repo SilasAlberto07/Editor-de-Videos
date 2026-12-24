@@ -7,14 +7,18 @@ Cole o link de um vídeo, receba sugestões de cortes, ajuste e exporte com lege
 2. Extraia a pasta do zip.
 3. Clique duas vezes em `Iniciar.bat`. A primeira vez instala tudo (algumas centenas de MB).
 
-Na primeira exportação o programa pergunta onde salvar e grava a pasta. Para mudar depois: aba **Exportados > Trocar pasta**.
+Na primeira exportação o programa pergunta onde salvar e grava a pasta. Para mudar depois: aba **Prontos > Trocar pasta**.
 
 ## Usar
 - **Legenda:** o programa ouve o vídeo e escreve a fala. Se o site já tem legenda, ela serve para achar os cortes rápido, e depois a fala de cada corte é escrita de novo. Na aba Legenda dá para refazer um corte ou o vídeo inteiro.
 - **Qualidade:** cada opção baixa um modelo uma única vez: Rápida (cerca de 80 MB), Precisa (250 MB), Máxima (760 MB, a melhor e a mais lenta).
 - **Idioma da legenda:** traduz para português, inglês, espanhol, francês, italiano ou alemão. O tradutor baixa cerca de 630 MB uma única vez. Confira a tradução na aba Texto.
-- **Achar cortes:** procura perguntas, frases de gancho, palavras fortes e fala animada. A nota só ordena as sugestões; não prevê visualizações.
-- **Mandar para as redes:** aba Exportados. O botão copia o texto da postagem, abre a página de envio e a pasta com o vídeo selecionado. O Kwai publica pelo celular.
+- **Achar cortes:** com a IA do Google ligada (aba Cortes > Ligar a IA), lê a conversa inteira e corta por assunto, com título e motivo. Cada pessoa usa a própria chave gratuita, que fica criptografada no computador e nunca vai para o GitHub. Só o texto da fala é enviado. Sem a IA, procura perguntas, frases de gancho, palavras fortes e fala animada. A nota só ordena as sugestões; não prevê visualizações.
+- **Mandar para as redes:** aba Prontos. O botão copia o texto da postagem, abre a página de envio e a pasta com o vídeo selecionado. O Kwai publica pelo celular.
+- **Seguir o rosto:** aba Quadro, com Tela cheia ou dividindo com outro vídeo. O recorte acompanha o rosto, muda junto com as trocas de câmera e, com duas pessoas na imagem, foca em quem mexe a boca. Sem rosto, vale a posição ajustada na mão. Roda no próprio computador.
+- **Fontes:** aba Legenda, 20 fontes livres para uso comercial, mais as suas (.ttf ou .otf). Confira a licença das fontes que você trouxer.
+- **Efeitos:** aba Efeitos: filtros de cor, zoom, tremida, flash, bordas escuras, granulado, fita antiga e barra de progresso.
+- **Música:** aba Música: 8 trilhas originais do programa ou uma música do computador. Abaixa sozinha quando alguém fala.
 - **Tela dividida:** aba Quadro > Preenchimento. Divide a tela com outro vídeo (do computador ou de um link), que fica guardado numa lista para usar em todos os cortes e recomeça sozinho se for curto. Também dá para dividir com o mesmo vídeo, para mostrar duas pessoas da mesma imagem.
 - **Teclas:** Espaço toca e pausa, `I` marca o começo, `O` marca o fim, setas andam um quadro, Shift + setas andam 1 segundo, Ctrl+Z desfaz.
 
@@ -33,13 +37,18 @@ Antes de atualizar, o programa copia os projetos para `%APPDATA%\Tesoura\backups
 ## Onde fica cada coisa
 - `src/media.js`: baixar, transcrever e exportar
 - `src/ia-worker.mjs`: escrever a fala e traduzir
+- `src/assunto.js`: IA que escolhe os cortes pelo assunto
 - `src/fala.js`: limpar a fala e encaixar a tradução no tempo
+- `src/rosto-worker.mjs` e `src/foco.js`: achar os rostos e mover o enquadramento (modelo YuNet, licença BSD em `src/modelos`)
 - `src/captions.js`: ler legendas
 - `src/server.js`: ligação entre a tela e o motor
 - `electron/atualizacao.js`: atualização automática
 - `public/highlights.js`: regras que escolhem os cortes
 - `public/render.js`: estilos de legenda e desenho
+- `public/music.js`: volume da música de fundo
+- `tools/trilhas.py`: gera as trilhas originais
+- `public/effects.js`: efeitos e filtros
 - `public/app.js`: tela do editor
 
 ## Direitos
-Baixe e publique só vídeos seus ou com permissão do dono. Na aba Exportados, cada vídeo mostra se tem direitos autorais, pela licença que o site informa. O programa não reconhece músicas nem trechos de terceiros dentro do vídeo.
+Baixe e publique só vídeos seus ou com permissão do dono. Na aba Prontos, cada vídeo mostra se tem direitos autorais, pela licença que o site informa. O programa não reconhece músicas nem trechos de terceiros dentro do vídeo.

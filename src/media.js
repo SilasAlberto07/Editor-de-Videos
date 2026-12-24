@@ -7,7 +7,7 @@ async function probe(file) {
   const t = e.tail || '';
   const d = t.match(/Duration: (\d+):(\d+):([\d.]+)/), v = t.match(/Stream.*Video: (\w+)[^\n]*?, (\d{2,5})x(\d{2,5})/), a = t.match(/Stream.*Audio: (\w+)/);
   if (!v || !d) throw new Error('Esse arquivo não parece ser um vídeo que eu consiga abrir.');
-  return { duration: +d[1] * 3600 + +d[2] * 60 + +d[3], vcodec: v[1], width: +v[2], height: +v[3], acodec: a?.[1] || null, pix10: /yuv4\d\dp1[02]/.test(t) };
+  return { duration: +d[1] * 3600 + +d[2] * 60 + +d[3], vcodec: v[1], width: +v[2], height: +v[3], acodec: a?.[1] || null, sd: /Video:[^\n]*(smpte170m|bt470bg)/.test(t) || (+v[3] < 720 && !/Video:[^\n]*bt709/.test(t)), pix10: /yuv4\d\dp1[02]/.test(t) };
 }
 const secs = l => { const m = l.match(/time=(\d+):(\d+):([\d.]+)/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; };
 
@@ -142,10 +142,30 @@ async function traduzir(itens, from, to, dir, cache, job) {
   return res;
 }
 
+// Acha os rostos dos trechos [{ id, s, e }] e devolve, para cada um, o caminho que o enquadramento segue.
+async function rostos(proj, video, trechos, dir, job, onParte) {
+  const f = path.join(dir, `rosto-${job.id}.json`); let done = false; job.stage = 'Procurando os rostos'; job.progress = 0;
+  fs.writeFileSync(f, JSON.stringify({ video, ffmpeg, w: proj.width, h: proj.height, trechos }));
+  try {
+    await run(process.execPath, [T.desempacotado(path.join(__dirname, 'rosto-worker.mjs')), f], { job, env: { ELECTRON_RUN_AS_NODE: '1' }, onLine: l => { if (l[0] !== '@') return; const o = JSON.parse(l.slice(1)); if (o.p != null) job.progress = o.p; else if (o.done) done = true; else onParte(o); } });
+  } catch (e) { if (job.cancelled) throw e; console.error(e.tail); throw new Error('Não consegui procurar os rostos neste vídeo.'); }
+  finally { fs.rmSync(f, { force: true }); }
+  if (!done) throw new Error('A procura dos rostos parou no meio.');
+}
+
 const num = (x, a, b) => { x = +x; if (!Number.isFinite(x)) throw new Error('valor inválido'); return Math.min(b, Math.max(a, x)); };
 // c: { ranges:[[s,e]], W, H, mode, x, y, zoom, ass, volume }
 // apoio: { file, duration, width, height, hasAudio } do segundo vídeo da tela dividida, ou null
-async function exportar(proj, video, c, out, tmp, job, apoio) {
+// Música da pessoa: guarda só o som, com volume parecido com o das trilhas do programa.
+async function musica(src, dst, job) {
+  let nivel = null; job.stage = 'Medindo o volume';
+  await run(ffmpeg, ['-hide_banner', '-i', src, '-map', '0:a:0', '-t', '1200', '-af', 'ebur128', '-f', 'null', '-'], { job, onLine: l => { const m = l.match(/^\s*I:\s+(-?[\d.]+) LUFS/); if (m) nivel = +m[1]; } });
+  const g = nivel == null || nivel < -60 ? 0 : Math.min(20, Math.max(-20, -16 - nivel)); job.stage = 'Guardando a música'; let dur = 0;
+  await run(ffmpeg, ['-hide_banner', '-y', '-i', src, '-map', '0:a:0', '-vn', '-t', '1200', '-af', `volume=${g.toFixed(2)}dB,alimiter=limit=0.95:level=0`, '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '160k', '-map_metadata', '-1', '-movflags', '+faststart', dst], { job, onLine: l => { const s = secs(l); if (s != null) dur = s; } });
+  if (!(dur > .5)) throw new Error('Essa música é curta demais.'); return dur;
+}
+
+async function exportar(proj, video, c, out, tmp, job, apoio, pastaFontes, trilha) {
   const W = num(c.W, 100, 3840) & ~1, H = num(c.H, 100, 3840) & ~1, w = proj.width, h = proj.height;
   const x = num(c.x, 0, 1), y = num(c.y, 0, 1), zoom = num(c.zoom, 0.3, 4);
   const R = c.ranges.map(([a, b]) => [num(a, 0, proj.duration), num(b, 0, proj.duration)]).filter(([a, b]) => b - a > 0.02);
@@ -154,6 +174,7 @@ async function exportar(proj, video, c, out, tmp, job, apoio) {
   const sel = R.map(([a, b]) => `gte(t,${f(a - t0)})*lt(t,${f(b - t0)})`).join('+');
   fs.mkdirSync(tmp, { recursive: true });
   const fonts = path.join(__dirname, '..', 'public', 'fonts');
+  if (pastaFontes && fs.existsSync(pastaFontes)) for (const n of fs.readdirSync(pastaFontes)) if (/\.(ttf|otf)$/.test(n)) fs.copyFileSync(path.join(pastaFontes, n), path.join(tmp, 'u-' + n));
   for (const n of fs.readdirSync(fonts)) fs.writeFileSync(path.join(tmp, n), fs.readFileSync(path.join(fonts, n)));
   fs.writeFileSync(path.join(tmp, 'legenda.ass'), String(c.ass));
 
@@ -171,8 +192,28 @@ async function exportar(proj, video, c, out, tmp, job, apoio) {
   const cover = c.mode === 'crop';
   const k = (cover ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * zoom;
   const fw = Math.round(w * k / 2) * 2, fh = Math.round(h * k / 2) * 2, px = Math.round((W - fw) * x), py = Math.round((H - fh) * y);
-  let g = `[0:v]fps=30,select='${sel}',setpts=N/(30*TB),fps=30,setsar=1`;
-  if (cover && fw >= W && fh >= H) {
+  // Seguir o rosto: o recorte anda no tempo. Onde não há rosto, usa a posição escolhida na mão (q.x, q.y).
+  const segue = (q, pw, ph) => {
+    const K = Math.max(pw / w, ph / h) * num(q?.zoom ?? 1, 1, 6), sw = Math.max(pw, Math.round(w * K / 2) * 2), sh = Math.max(ph, Math.round(h * K / 2) * 2);
+    const eixo = (i, S, P, fixo, alto) => {
+      const pos = v => Math.min(S - P, Math.max(0, v * S - P * alto)), parado = (S - P) * num(fixo ?? .5, 0, 1), t = [];
+      for (const s of c.foco.slice(0, 2000)) {
+        const a = num(s.s, 0, 1e6) - t0, b = num(s.e, 0, 1e6) - t0; if (b <= 0 || a >= fim - t0) continue;
+        const pts = s.k ? s.k.slice(0, 5000).map(p => [num(p[0], 0, 1e6) - t0, pos(num(p[i], 0, 1))]) : [[a, parado], [b, parado]];
+        for (let n = 0; n + 1 < pts.length; n++) { const [ta, va] = pts[n], [tb, vb] = pts[n + 1]; if (tb - ta < 0.002 || tb <= 0) continue; const ult = t.at(-1);
+          if (va === vb && ult && ult.va === ult.vb && ult.vb === va && Math.abs(ult.tb - ta) < 0.002) ult.tb = tb; else t.push({ ta, tb, va, vb }); }
+      }
+      if (!t.length) return f(parado);
+      t[0].ta = -1; t.at(-1).tb = 1e6; for (let n = 1; n < t.length; n++) t[n].ta = t[n - 1].tb = Math.max(t[n - 1].ta, t[n].ta);
+      return t.map(({ ta, tb, va, vb }) => `gte(t+0.001,${f(ta)})*lt(t+0.001,${f(tb)})*` + (va === vb ? f(va) : `(${f(va)}+${f((vb - va) / (tb - ta))}*(t-${f(ta)}))`)).join('+');
+    };
+    return `scale=${sw}:${sh}:flags=bicubic,crop=${pw}:${ph}:x='${eixo(1, sw, pw, q?.x, .5)}':y='${eixo(2, sh, ph, q?.y, .42)}',setsar=1`;
+  };
+  const comFoco = Array.isArray(c.foco) && c.foco.length > 0, lado0 = W > H;
+  const mp = c.split?.onde === 'a' ? 'b' : 'a', antes = !comFoco ? '' : c.mode === 'crop' ? segue(c, W, H) + ',' : c.mode === 'split' && g2 ? segue(c.split[mp], lado0 ? W / 2 : W, lado0 ? H : H / 2) + ',' : '';
+  let g = `[0:v]fps=30,${antes}select='${sel}',setpts=N/(30*TB),fps=30,setsar=1`;
+  if (antes && cover) g += '[v0]';
+  else if (cover && fw >= W && fh >= H) {
     const cw = Math.min(w, W / k), ch = Math.min(h, H / k);
     g += `,crop=${f(cw)}:${f(ch)}:${f((w - cw) * x)}:${f((h - ch) * y)},scale=${W}:${H}:flags=lanczos,setsar=1[v0]`;
   } else if (c.mode === 'split') {
@@ -185,7 +226,7 @@ async function exportar(proj, video, c, out, tmp, job, apoio) {
     const junta = lado ? 'hstack' : 'vstack';
     if (g2) {
       const o = c.split.onde === 'a' ? 'a' : 'b', m = o === 'a' ? 'b' : 'a';
-      g = g2 + g + `,${parte(c.split[m], w, h)}[p${m}];[ex]${parte(c.split[o], apoio.width, apoio.height)}[p${o}];[pa][pb]${junta}`;
+      g = g2 + g + `${antes ? '' : ',' + parte(c.split[m], w, h)}[p${m}];[ex]${parte(c.split[o], apoio.width, apoio.height)}[p${o}];[pa][pb]${junta}`;
     } else g += `,split[a][b];[a]${parte(c.split?.a, w, h)}[pa];[b]${parte(c.split?.b, w, h)}[pb];[pa][pb]${junta}`;
     if (c.split.line) g += lado ? `,drawbox=x=${W / 2 - 4}:y=0:w=8:h=${H}:color=white:t=fill` : `,drawbox=x=0:y=${H / 2 - 4}:w=${W}:h=8:color=white:t=fill`;
     g += '[v0]';
@@ -195,14 +236,47 @@ async function exportar(proj, video, c, out, tmp, job, apoio) {
   } else {
     g += `,scale=${fw}:${fh}:flags=lanczos[fg];color=black:s=${W}x${H}:r=30[bg];[bg][fg]overlay=${px}:${py}:shortest=1[v0]`;
   }
-  g += `;[v0]ass=legenda.ass:fontsdir=.,format=yuv420p[v]`;
+  // Efeitos: zoom e tremida, cor, fita antiga, granulado e, por último, a imagem de vinheta.
+  const fx = c.fx || {}, ef = [];
+  if (fx.zoom || fx.tremida) {
+    // T = segundos no vídeo final; ld(1) = segundos desde o começo da frase atual.
+    const B = (fx.batidas || []).slice(0, 400).map(b => num(b, 0, 1e5)), T = 'on/30', degrau = q => B.map((b, i) => `gte(${T}+.001,${f(b)})*${q(b, i)}`).join('+');
+    let z = fx.tremida ? '1.04' : '1', dx = '0', dy = '0', reg = '';
+    if (fx.zoom === 'lento') z += `*(1+0.12*min(1,${T}/${f(total)}))`;
+    if (fx.zoom === 'frases' && B.length) z += `*(1+0.15*(${degrau((b, i) => i % 2 ? '-1' : '1')}))`.replace(/\*1\+/g, '+').replace(/\+(gte\([^)]*\))\*-1/g, '-$1');
+    if (fx.tremida && B.length) { reg = `0*st(1,max(0,${T}-(${degrau((b, i) => f(b - (B[i - 1] ?? 0)))})))+`; const s = (k, w, fn) => `lt(ld(1),0.45)*gte(${T}+.001,${f(B[0])})*${k}*exp(-7*ld(1))*${fn}(${w}*ld(1))`; dx = s(0.014, 50, 'sin'); dy = s(0.009, 43, 'cos'); }
+    const x0 = `${reg}W*(0.5-0.5/(${z})+${dx})`, x1 = `${reg}W*(0.5+0.5/(${z})+${dx})`, y0 = `${reg}H*(0.5-0.5/(${z})+${dy})`, y1 = `${reg}H*(0.5+0.5/(${z})+${dy})`;
+    ef.push(`perspective=x0='${x0}':y0='${y0}':x1='${x1}':y1='${y0}':x2='${x0}':y2='${y1}':x3='${x1}':y3='${y1}':interpolation=cubic:sense=source:eval=frame`);
+  }
+  if (Array.isArray(fx.matriz)) {
+    const m = fx.matriz.map(v => num(v, -5, 5)); if (m.length !== 12) throw new Error('filtro inválido');
+    const l = ['LUT_3D_SIZE 2']; for (const b of [0, 1]) for (const g1 of [0, 1]) for (const r of [0, 1]) l.push([0, 4, 8].map(i => (m[i] * r + m[i + 1] * g1 + m[i + 2] * b + m[i + 3]).toFixed(6)).join(' '));
+    fs.writeFileSync(path.join(tmp, 'cor.cube'), l.join('\n') + '\n'); ef.push('lut3d=file=cor.cube');
+  }
+  if (fx.vhs) ef.push('rgbashift=rh=-7:bh=7:edge=smear');
+  if (fx.vhs || Array.isArray(fx.matriz)) { // vai para RGB e volta com a mesma tabela de cor do vídeo original
+    const M = (await probe(video)).sd ? 'bt601' : 'bt709', i = ef.findIndex(x => /^(lut3d|rgba)/.test(x)); ef.splice(i, 0, `scale=in_color_matrix=${M}`, 'format=gbrp'); ef.push(`scale=out_color_matrix=${M}`);
+  }
+  if (ef.length) ef.push('format=yuv420p'); if (fx.grao) ef.push('noise=alls=20:allf=t+u');
+  let fim0 = '[v0]'; if (ef.length) { g += `;[v0]${ef.join(',')}[v1]`; fim0 = '[v1]'; }
+  if (typeof fx.camada === 'string') { fs.writeFileSync(path.join(tmp, 'camada.png'), Buffer.from(fx.camada, 'base64')); g += `;${fim0}[${1 + extra.filter(x => x === '-i').length}:v]overlay=0:0[v2]`; extra.push('-i', path.join(tmp, 'camada.png')); fim0 = '[v2]'; }
+  g += `;${fim0}ass=legenda.ass:fontsdir=.,format=yuv420p[v]`;
   if (proj.hasAudio) g += `;[0:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=240:p=0,aselect='${sel}',asetpts=N/SR/TB${c.volume ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : ''},aresample=48000[a1]`;
-  if (a2) g += a2 + (proj.hasAudio ? ';[a1][a2]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0[am]' : '');
-  const saidaA = a2 ? (proj.hasAudio ? '[am]' : '[a2]') : proj.hasAudio ? '[a1]' : null;
+  const sons = proj.hasAudio ? ['[a1]'] : []; if (a2) { g += a2; sons.push('[a2]'); }
+  if (trilha) { // música em repetição x curva de volume (20 pontos por segundo) que a tela calculou
+    const P = c.musica.ganho.slice(0, 20 * 7200).map(v => num(v, 0, 1)), K = 50, b = new Float32Array(Math.ceil(total * 20 * K) + K), n = 1 + extra.filter(x => x === '-i').length, est = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo', ini = num(c.musica.ini || 0, 0, 1200) % trilha.duration;
+    if (!P.length) throw new Error('volume da música inválido');
+    for (let i = 0; i < b.length; i++) { const q = i / K, j = Math.min(P.length - 1, Math.floor(q)); b[i] = P[j] + ((P[j + 1] ?? P[j]) - P[j]) * (q - Math.floor(q)); }
+    fs.writeFileSync(path.join(tmp, 'volume.raw'), Buffer.from(b.buffer)); extra.push('-stream_loop', '-1', '-i', trilha.file, '-f', 'f32le', '-ar', String(20 * K), '-ac', '1', '-i', 'volume.raw');
+    g += `;[${n}:a]asetpts=N/SR/TB,atrim=start=${f(ini)}:duration=${f(total)},asetpts=PTS-STARTPTS,${est}[m0];[${n + 1}:a]${est},atrim=duration=${f(total)}[m1];[m0][m1]amultiply[mus]`; sons.push('[mus]');
+  }
+  if (sons.length > 1) g += `;${sons.join('')}amix=inputs=${sons.length}:duration=${proj.hasAudio ? 'first' : 'longest'}:normalize=0,alimiter=limit=0.89:level=0[am]`;
+  const saidaA = sons.length > 1 ? '[am]' : sons[0] || null;
   const parcial = out.replace(/\.mp4$/, '.parcial.mp4');
   job.stage = 'Criando o vídeo'; job.progress = 0;
+  fs.writeFileSync(path.join(tmp, 'filtros.txt'), g); // em arquivo: o Windows limita o tamanho do comando
   try {
-    await run(ffmpeg, ['-hide_banner', '-y', '-ss', f(t0), '-t', f(fim - t0), '-i', video, ...extra, '-filter_complex', g, '-map', '[v]',
+    await run(ffmpeg, ['-hide_banner', '-y', '-ss', f(t0), '-t', f(fim - t0), '-i', video, ...extra, '-filter_complex_script', 'filtros.txt', '-map', '[v]',
       ...(saidaA ? ['-map', saidaA, '-c:a', 'aac', '-b:a', '160k'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-r', '30', '-t', f(total), '-movflags', '+faststart', parcial],
     { job, cwd: tmp, onLine: l => { const s = secs(l); if (s != null) job.progress = Math.min(1, s / total); } });
@@ -214,4 +288,4 @@ async function exportar(proj, video, c, out, tmp, job, apoio) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
 }
 const thumb = (v, out, t, job) => run(ffmpeg, ['-v', 'error', '-y', '-ss', String(t), '-i', v, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out], { job });
-module.exports = { probe, normalizar, peaks, baixar, transcrever, traduzir, exportar, thumb, licenca };
+module.exports = { probe, normalizar, peaks, baixar, transcrever, traduzir, rostos, musica, exportar, thumb, licenca };

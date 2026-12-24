@@ -59,5 +59,7 @@ const Achar = (() => {
     }
     return out;
   }
-  return { achar, titulo };
+  // Folga no começo e no fim de um corte que vai da frase a até a frase b.
+  const limites = (a, b, duration) => ({ start: Math.max(0, a.s - 0.12), end: Math.min(duration, b.e + Math.min(0.35, b.pausa / 2 + 0.1)) });
+  return { achar, titulo, frases: ws => frases(ws.filter(w => w.w)), limites };
 })();
