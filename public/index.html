@@ -33,7 +33,7 @@
       <div id="noCap"><p>Este trecho está sem legenda. Na aba Legenda, clique em "Escrever este corte" para escrever a fala.</p></div>
       <div class="lin"><button id="bSrt">Importar .srt</button><input id="srt" type="file" accept=".srt,.vtt,.json3" hidden></div></div>
   </aside>
-  <section class="palco"><canvas id="cv" aria-label="Prévia do corte. Arraste para enquadrar."></canvas><video id="vid" playsinline preload="auto" hidden></video></section>
+  <section class="palco"><canvas id="cv" aria-label="Prévia do corte. Arraste para enquadrar."></canvas><video id="vid" playsinline preload="auto" hidden></video><video id="vid2" playsinline preload="auto" muted hidden></video></section>
   <aside class="dir">
     <nav class="tabs" data-g="r"><button data-t="leg" class="on">Legenda</button><button data-t="quad">Quadro</button><button data-t="tit">Título</button><button data-t="exp">Exportados</button></nav>
     <div data-p="leg" class="pane">
@@ -57,9 +57,20 @@
       <div class="rot">Formato</div><div class="seg" data-s="format"><button data-v="9:16">9:16<small>Reels, TikTok, Shorts</small></button><button data-v="1:1">1:1<small>Feed</small></button><button data-v="16:9">16:9<small>YouTube</small></button></div>
       <div class="rot">Preenchimento</div><div class="seg" data-s="mode"><button data-v="crop">Tela cheia</button><button data-v="blur">Fundo desfocado</button><button data-v="fit">Fundo preto</button><button data-v="split">Tela dividida</button></div>
       <div id="divide" hidden>
-        <p class="dica">Use quando as duas pessoas aparecem juntas na imagem. Clique em uma parte e arraste até a pessoa ficar no lugar.</p>
+        <div class="rot">Dividir a tela com</div>
+        <div class="seg" id="fonte"><button data-v="outro">Outro vídeo</button><button data-v="mesmo">O mesmo vídeo</button></div>
+        <div id="outroV">
+          <select id="apoio" aria-label="Segundo vídeo"></select>
+          <div class="lin"><button id="bApArq">Abrir do computador</button><button id="bApDel">Excluir da lista</button></div>
+          <form id="fAp" class="lin"><input id="apUrl" type="text" placeholder="Ou cole um link" aria-label="Link do segundo vídeo" autocomplete="off"><button>Baixar</button></form>
+          <input id="apFile" type="file" accept="video/*,.mkv" hidden><div id="apJobs"></div>
+          <label class="fd"><span id="iniTx">Começar em</span> <input type="range" min="0" step="0.5" data-k="split.ini"></label>
+          <label class="fd">Som do segundo vídeo <input type="range" min="0" max="1" step="0.05" data-k="split.vol"></label>
+        </div>
+        <p class="dica" id="mesmoTx">Mostra duas pessoas que aparecem juntas na mesma imagem.</p>
+        <div class="rot">Ajustar qual parte</div>
         <div class="seg" id="painel"><button data-v="a"></button><button data-v="b"></button></div>
-        <button id="bInverte" class="cheio">Trocar as pessoas de lugar</button>
+        <button id="bInverte" class="cheio">Trocar de lugar</button>
         <label class="ck"><input type="checkbox" data-k="split.line"> Linha entre as partes</label>
       </div>
       <label class="fd">Zoom <input type="range" min="1" max="4" step="0.01" data-k="zoom"></label>

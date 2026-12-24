@@ -144,7 +144,8 @@ async function traduzir(itens, from, to, dir, cache, job) {
 
 const num = (x, a, b) => { x = +x; if (!Number.isFinite(x)) throw new Error('valor inválido'); return Math.min(b, Math.max(a, x)); };
 // c: { ranges:[[s,e]], W, H, mode, x, y, zoom, ass, volume }
-async function exportar(proj, video, c, out, tmp, job) {
+// apoio: { file, duration, width, height, hasAudio } do segundo vídeo da tela dividida, ou null
+async function exportar(proj, video, c, out, tmp, job, apoio) {
   const W = num(c.W, 100, 3840) & ~1, H = num(c.H, 100, 3840) & ~1, w = proj.width, h = proj.height;
   const x = num(c.x, 0, 1), y = num(c.y, 0, 1), zoom = num(c.zoom, 0.3, 4);
   const R = c.ranges.map(([a, b]) => [num(a, 0, proj.duration), num(b, 0, proj.duration)]).filter(([a, b]) => b - a > 0.02);
@@ -156,6 +157,17 @@ async function exportar(proj, video, c, out, tmp, job) {
   for (const n of fs.readdirSync(fonts)) fs.writeFileSync(path.join(tmp, n), fs.readFileSync(path.join(fonts, n)));
   fs.writeFileSync(path.join(tmp, 'legenda.ass'), String(c.ass));
 
+  // Segundo vídeo: começa no ponto escolhido e recomeça do início se for mais curto que o corte.
+  const extra = []; let g2 = '', a2 = '';
+  if (c.mode === 'split' && c.split?.fonte === 'outro') {
+    if (!apoio) throw new Error('O segundo vídeo não foi encontrado. Escolha outro na aba Quadro.');
+    const ini = Math.min(num(c.split.ini || 0, 0, 1e6), Math.max(0, apoio.duration - 0.5)), volta = apoio.duration - ini < total, vol = apoio.hasAudio ? num(c.split.vol || 0, 0, 1) : 0;
+    extra.push('-ss', f(ini), ...(volta ? [] : ['-t', f(total + 0.5)]), '-i', apoio.file);
+    if (volta) extra.push('-stream_loop', '-1', '-t', f(total), '-i', apoio.file);
+    const v = n => `[${n}:v]fps=30,setpts=PTS-STARTPTS,setsar=1`, a = n => `[${n}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS`;
+    g2 = volta ? `${v(1)}[e1];${v(2)}[e2];[e1][e2]concat=n=2:v=1:a=0,trim=duration=${f(total)}[ex];` : `${v(1)}[ex];`;
+    if (vol) a2 = (volta ? `;${a(1)}[f1];${a(2)}[f2];[f1][f2]concat=n=2:v=0:a=1` : `;${a(1)}`) + `,atrim=duration=${f(total)},volume=${f(vol)}[a2]`;
+  }
   const cover = c.mode === 'crop';
   const k = (cover ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * zoom;
   const fw = Math.round(w * k / 2) * 2, fh = Math.round(h * k / 2) * 2, px = Math.round((W - fw) * x), py = Math.round((H - fh) * y);
@@ -164,13 +176,17 @@ async function exportar(proj, video, c, out, tmp, job) {
     const cw = Math.min(w, W / k), ch = Math.min(h, H / k);
     g += `,crop=${f(cw)}:${f(ch)}:${f((w - cw) * x)}:${f((h - ch) * y)},scale=${W}:${H}:flags=lanczos,setsar=1[v0]`;
   } else if (c.mode === 'split') {
-    // Tela dividida: recorta duas partes do mesmo vídeo e junta (em cima/embaixo; no 16:9, lado a lado).
+    // Tela dividida: recorta duas partes (do mesmo vídeo ou de dois vídeos) e junta (em cima/embaixo; no 16:9, lado a lado).
     const lado = W > H, pw = lado ? W / 2 : W, ph = lado ? H : H / 2;
-    const parte = q => {
+    const parte = (q, w, h) => {
       const qx = num(q?.x, 0, 1), qy = num(q?.y, 0, 1), K = Math.max(pw / w, ph / h) * num(q?.zoom, 1, 6), cw = Math.min(w, pw / K), ch = Math.min(h, ph / K);
       return `crop=${f(cw)}:${f(ch)}:${f((w - cw) * qx)}:${f((h - ch) * qy)},scale=${pw}:${ph}:flags=lanczos,setsar=1`;
     };
-    g += `,split[a][b];[a]${parte(c.split?.a)}[pa];[b]${parte(c.split?.b)}[pb];[pa][pb]${lado ? 'hstack' : 'vstack'}`;
+    const junta = lado ? 'hstack' : 'vstack';
+    if (g2) {
+      const o = c.split.onde === 'a' ? 'a' : 'b', m = o === 'a' ? 'b' : 'a';
+      g = g2 + g + `,${parte(c.split[m], w, h)}[p${m}];[ex]${parte(c.split[o], apoio.width, apoio.height)}[p${o}];[pa][pb]${junta}`;
+    } else g += `,split[a][b];[a]${parte(c.split?.a, w, h)}[pa];[b]${parte(c.split?.b, w, h)}[pb];[pa][pb]${junta}`;
     if (c.split.line) g += lado ? `,drawbox=x=${W / 2 - 4}:y=0:w=8:h=${H}:color=white:t=fill` : `,drawbox=x=0:y=${H / 2 - 4}:w=${W}:h=8:color=white:t=fill`;
     g += '[v0]';
   } else if (c.mode === 'blur') {
@@ -181,11 +197,13 @@ async function exportar(proj, video, c, out, tmp, job) {
   }
   g += `;[v0]ass=legenda.ass:fontsdir=.,format=yuv420p[v]`;
   if (proj.hasAudio) g += `;[0:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=240:p=0,aselect='${sel}',asetpts=N/SR/TB${c.volume ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : ''},aresample=48000[a1]`;
+  if (a2) g += a2 + (proj.hasAudio ? ';[a1][a2]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0[am]' : '');
+  const saidaA = a2 ? (proj.hasAudio ? '[am]' : '[a2]') : proj.hasAudio ? '[a1]' : null;
   const parcial = out.replace(/\.mp4$/, '.parcial.mp4');
   job.stage = 'Criando o vídeo'; job.progress = 0;
   try {
-    await run(ffmpeg, ['-hide_banner', '-y', '-ss', f(t0), '-t', f(fim - t0), '-i', video, '-filter_complex', g, '-map', '[v]',
-      ...(proj.hasAudio ? ['-map', '[a1]', '-c:a', 'aac', '-b:a', '160k'] : []),
+    await run(ffmpeg, ['-hide_banner', '-y', '-ss', f(t0), '-t', f(fim - t0), '-i', video, ...extra, '-filter_complex', g, '-map', '[v]',
+      ...(saidaA ? ['-map', saidaA, '-c:a', 'aac', '-b:a', '160k'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-r', '30', '-t', f(total), '-movflags', '+faststart', parcial],
     { job, cwd: tmp, onLine: l => { const s = secs(l); if (s != null) job.progress = Math.min(1, s / total); } });
     fs.renameSync(parcial, out);

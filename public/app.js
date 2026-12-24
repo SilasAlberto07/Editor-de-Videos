@@ -9,7 +9,7 @@ let P = null, C = null, peaks = [], R = [], G = [], view = [0, 60], sujo = true,
 
 /* ---------- tela inicial ---------- */
 async function home() {
-  if (P) { await salvar(); vid.pause(); vid.removeAttribute('src'); vid.load(); }
+  if (P) { await salvar(); for (const v of [vid, vid2]) { v.pause(); v.removeAttribute('src'); v.load(); } }
   P = C = null; $('#ed').hidden = true; $('#home').hidden = false;
   const { projects, ...pst } = await api('GET', 'state'); mostraPasta(pst); $('#hProj').hidden = !projects.length;
   $('#projs').replaceChildren(...projects.map(p => el('div', { className: 'pj' },
@@ -43,11 +43,12 @@ async function poll() {
     if (j.type === 'transcrever' && P?.id === j.projectId) await fimFala(j);
     if (j.type === 'traduzir' && P?.id === j.projectId) { if (j.status === 'pronto') toast('Legenda traduzida.'); else if (j.error) toast(j.error); }
     if (j.type === 'exportar' && P?.id === j.projectId && j.status === 'pronto') await exportados();
+    if (j.type === 'apoio') await fimApoio(j);
     if (j.type === 'exportar') toast(j.status === 'pronto' ? 'Vídeo exportado: ' + j.file : j.error || 'Exportação cancelada.');
   }
   primeira = false;
   if (!P) $('#homeJobs').replaceChildren(...jobs.filter(j => j.type === 'importar' && (j.status === 'rodando' || j.status === 'erro')).map(cartao));
-  else { const l = jobs.filter(j => j.type === 'exportar' && j.projectId === P.id && j.status !== 'pronto').reverse(); $('#expJobs').replaceChildren(...l.map(cartao)); infoLegenda(); }
+  else { const l = jobs.filter(j => j.type === 'exportar' && j.projectId === P.id && j.status !== 'pronto').reverse(); $('#expJobs').replaceChildren(...l.map(cartao)); infoLegenda(); $('#apJobs').replaceChildren(...jobs.filter(j => j.type === 'apoio' && j.status === 'rodando').map(cartao)); }
   if (jobs.some(j => j.status === 'rodando')) poll.t = setTimeout(poll, 600);
 }
 
@@ -57,7 +58,7 @@ const novo = o => { const v = clone(P.prefs || visual()); return { id: Math.rand
 async function abrir(id) {
   P = await api('GET', 'projects/' + id); await Render.ready; hist = []; peaks = P.hasAudio ? await fetch(`/media/${id}/peaks.json`).then(r => r.json()).catch(() => []) : [];
   $('#home').hidden = true; $('#ed').hidden = false; $('#pTitle').value = P.title; vid.src = `/media/${id}/video.mp4`;
-  P.heard ||= P.captionSource === 'whisper' ? [[0, P.duration]] : []; $('#fLang').value = P.lang; $('#fQual').value = P.quality === 'site' ? 'precisa' : P.quality; C = null; estilos(); exportados();
+  P.heard ||= P.captionSource === 'whisper' ? [[0, P.duration]] : []; $('#fLang').value = P.lang; $('#fQual').value = P.quality === 'site' ? 'precisa' : P.quality; C = null; estilos(); exportados(); await listaApoio();
   for (const j of jobs) if (j.projectId === id && j.partes) partesOk.set(j.id, j.partes); // já veio junto com o projeto
   if (P.clips.length) escolher(P.clips[0]);
   else { // primeira abertura com a legenda do site: ouve e escreve de novo só os cortes achados
@@ -95,20 +96,61 @@ function lista() {
 let painel = 'a';
 const quadroDe = () => C.mode === 'split' ? C.split[painel] : C, raiz = k => /^(zoom|x|y)$/.test(k) ? quadroDe() : C;
 const pega = k => k.split('.').reduce((o, x) => o?.[x], raiz(k)), poe = (k, v) => { const p = k.split('.'), u = p.pop(); p.reduce((o, x) => o[x], raiz(k))[u] = v; };
-const dividir = () => { C.split ||= { a: { x: .08, y: .4, zoom: 1.4 }, b: { x: .92, y: .4, zoom: 1.4 }, line: true }; };
+const meio = () => ({ a: { x: .5, y: .4, zoom: 1 }, b: { x: .5, y: .5, zoom: 1 } });
+const dividir = () => { C.split ||= { fonte: 'outro', onde: 'b', apoio: null, ini: 0, vol: 0, ...meio(), line: true }; };
+
+/* segundo vídeo da tela dividida: lista que serve para todos os projetos */
+const vid2 = $('#vid2'); let apoios = [];
+const usaOutro = c => c?.mode === 'split' && c.split?.fonte === 'outro', apoioDe = c => usaOutro(c) && apoios.find(a => a.id === c.split.apoio) || null;
+async function listaApoio() {
+  apoios = await api('GET', 'apoio').catch(() => apoios);
+  $('#apoio').replaceChildren(el('option', { value: '', textContent: apoios.length ? 'Escolha um vídeo' : 'Nenhum vídeo ainda' }), ...apoios.map(a => el('option', { value: a.id, textContent: `${a.title} (${hms(a.duration)})` })));
+  if (C) controles(); sujo = true;
+}
+function carregaV2() { // deixa o vídeo certo carregado para a prévia
+  const a = apoioDe(C), u = a ? `/apoio/${a.id}/video.mp4` : '';
+  if ((vid2.getAttribute('src') || '') === u) return; vid2.pause(); if (u) vid2.src = u; else { vid2.removeAttribute('src'); vid2.load(); }
+}
+for (const e of ['seeked', 'loadeddata']) vid2.addEventListener(e, () => sujo = true);
+function acompanha() { // mantém o segundo vídeo no mesmo ponto do corte
+  const a = apoioDe(C); if (!a || vid2.readyState < 1) { if (!vid2.paused) vid2.pause(); return; }
+  const alvo = ((C.split.ini || 0) + Render.toOut(vid.currentTime, R)) % a.duration, dif = Math.abs(vid2.currentTime - alvo), v = C.split.vol || 0;
+  if (vid2.volume !== v) vid2.volume = v; if (vid2.muted !== !v) vid2.muted = !v;
+  if (!vid2.seeking && dif > (vid.paused ? .04 : .3)) vid2.currentTime = alvo;
+  if (vid.paused && !vid2.paused) vid2.pause(); else if (!vid.paused && vid2.paused) vid2.play().catch(() => {});
+}
+const usaApoio = id => { lembrar(); C.split.apoio = id || null; C.split.ini = 0; controles(); mudou(); };
+$('#apoio').onchange = e => C?.split && usaApoio(e.target.value);
+$('#fonte').onclick = e => { const v = e.target.dataset.v; if (!v || !C?.split || (C.split.fonte || 'mesmo') === v) return; lembrar(); Object.assign(C.split, v === 'outro' ? { onde: 'b', ini: 0, vol: 0, ...meio() } : { a: { x: .08, y: .4, zoom: 1.4 }, b: { x: .92, y: .4, zoom: 1.4 } }, { fonte: v }); controles(); mudou(); };
+const paraQuem = new Map(); // tarefa -> corte que pediu o vídeo
+const pedeApoio = async f => { const c = C; try { const j = await f(); paraQuem.set(j.id, c?.id); poll(); } catch (e) { toast(e.message); } };
+$('#bApArq').onclick = () => $('#apFile').click();
+$('#apFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { toast('Copiando o vídeo…'); pedeApoio(() => api('PUT', 'apoio?name=' + encodeURIComponent(f.name), f, true)); } };
+$('#fAp').onsubmit = e => { e.preventDefault(); const url = $('#apUrl').value; pedeApoio(async () => { const j = await api('POST', 'apoio', { url }); $('#apUrl').value = ''; return j; }); };
+$('#bApDel').onclick = async () => { const a = apoioDe(C); if (!a || !confirm(`Excluir "${a.title}" da lista? Ele sai de todos os cortes que usam esse vídeo. Os já exportados não mudam.`)) return; vid2.removeAttribute('src'); vid2.load(); try { await api('DELETE', 'apoio/' + a.id); C.split.apoio = null; mudou(); } catch (e) { toast(e.message); } listaApoio(); };
+async function fimApoio(j) {
+  if (j.status !== 'pronto') { if (j.error) toast(j.error); return; }
+  await listaApoio(); const c = P?.clips.find(c => c.id === paraQuem.get(j.id)); paraQuem.delete(j.id);
+  if (c?.split) { lembrar(); c.split.apoio = j.apoioId; c.split.ini = 0; if (c === C) controles(); mudou(); toast('Segundo vídeo pronto.'); }
+}
 // Legenda entre as duas pessoas; no 16:9 (lado a lado) fica embaixo para não cobrir os rostos. Não mexe se a pessoa já ajustou.
 const alturaLegenda = () => { if (C.cap.y === .5 || C.cap.y === .7) C.cap.y = C.mode === 'split' && C.format !== '16:9' ? .5 : .7; };
 $('#painel').onclick = e => { const v = e.target.dataset.v; if (v && C) { painel = v; controles(); sujo = true; } };
-$('#bInverte').onclick = () => { if (!C?.split) return; lembrar(); [C.split.a, C.split.b] = [C.split.b, C.split.a]; controles(); mudou(); };
+$('#bInverte').onclick = () => { if (!C?.split) return; lembrar(); [C.split.a, C.split.b] = [C.split.b, C.split.a]; if (C.split.fonte === 'outro') C.split.onde = C.split.onde === 'a' ? 'b' : 'a'; controles(); mudou(); };
 function controles() {
   if (!C) return;
   for (const i of $$('[data-k]')) { const v = pega(i.dataset.k); if (i.type === 'checkbox') i.checked = v; else if (document.activeElement !== i || i.type === 'range') i.value = v; }
   for (const s of $$('[data-s]')) for (const b of s.children) b.classList.toggle('on', pega(s.dataset.s) === b.dataset.v);
   for (const b of $('#styles').children) b.classList.toggle('on', b.dataset.v === C.cap.style);
-  $('#divide').hidden = C.mode !== 'split'; const lado = C.format === '16:9';
+  if (C.mode === 'split') {
+    const o = usaOutro(C), a = apoioDe(C); $('#outroV').hidden = !o; $('#mesmoTx').hidden = o; for (const b of $('#fonte').children) b.classList.toggle('on', (b.dataset.v === 'outro') === o);
+    $('#apoio').value = a ? a.id : ''; $('#bApDel').disabled = !a; const i = $('[data-k="split.ini"]'); i.max = a ? Math.max(0, Math.floor(a.duration - 1)) : 0; i.value = C.split.ini || 0; i.disabled = !a; $('[data-k="split.vol"]').value = C.split.vol || 0; $('[data-k="split.vol"]').disabled = !a?.hasAudio;
+    $('#iniTx').textContent = 'Começar em ' + hms(C.split.ini || 0);
+  }
+  carregaV2(); $('#divide').hidden = C.mode !== 'split'; const lado = C.format === '16:9';
   for (const b of $('#painel').children) { b.classList.toggle('on', b.dataset.v === painel); b.textContent = b.dataset.v === 'a' ? (lado ? 'Esquerda' : 'Em cima') : lado ? 'Direita' : 'Embaixo'; }
 }
-for (const i of $$('[data-k]')) i.addEventListener('input', () => { if (!C) return; const k = i.dataset.k; lembrar(k); poe(k, i.type === 'checkbox' ? i.checked : i.type === 'range' || k === 'hook.secs' ? +i.value : i.value); if (k === 'hook.text' && i.value) { C.hook.on = true; controles(); } mudou(); if (k === 'cutSilence') lista(); });
+for (const i of $$('[data-k]')) i.addEventListener('input', () => { if (!C) return; const k = i.dataset.k; lembrar(k); poe(k, i.type === 'checkbox' ? i.checked : i.type === 'range' || k === 'hook.secs' ? +i.value : i.value); if (k === 'hook.text' && i.value) { C.hook.on = true; controles(); } mudou(); if (k === 'cutSilence') lista(); if (k === 'split.ini') $('#iniTx').textContent = 'Começar em ' + hms(C.split.ini); });
 for (const s of $$('[data-s]')) s.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !C) return; lembrar(); poe(s.dataset.s, b.dataset.v); if (s.dataset.s === 'mode') { if (C.mode === 'split') dividir(); else Object.assign(C, { x: .5, y: .5, zoom: 1 }); if (C.split) alturaLegenda(); } if (s.dataset.s === 'format') { const [W, H] = Render.FMT[C.format]; cv.width = W / 2; cv.height = H / 2; if (C.split) alturaLegenda(); } controles(); mudou(); });
 function estilos() {
   $('#styles').replaceChildren(...Object.entries(Render.STYLES).map(([k, s]) => { const c = el('canvas', { width: 280, height: 112 }), x = c.getContext('2d'), t = k === 'palavra' ? ['Corte'] : ['Olha', 'só', 'isso'];
@@ -214,12 +256,12 @@ function textoPost(c) {
 /* aviso de direitos autorais, pela licença que o site informa */
 const ehCC = () => /creative commons/i.test(P.licenca || '');
 const credito = () => ehCC() ? `\n\nCréditos: ${P.uploader || 'autor original'} (CC BY)\nVídeo original: ${P.url}` : '';
-function avisoDireitos() {
+function avisoDireitos(c) {
   const [k, t, d] = !P.url ? ['talvez', 'Não dá para saber', 'O vídeo veio do seu computador. Se não for seu, precisa de autorização.']
     : P.licenca === undefined ? ['talvez', 'Conferindo os direitos autorais…', '']
     : ehCC() ? ['nao', 'Liberado para usar (Creative Commons)', 'Precisa dar o crédito, que já está no texto.']
     : ['sim', 'Tem direitos autorais', `É de ${P.uploader || 'outra pessoa'}. Se não for seu, peça autorização antes de publicar.`];
-  return el('div', { className: 'dirs ' + k }, el('b', { textContent: t }), d);
+  return el('div', { className: 'dirs ' + k }, el('b', { textContent: t }), d, c && apoioDe(c) && !/creative commons/i.test(apoioDe(c).licenca || '') ? ' O segundo vídeo também tem dono: use um seu ou liberado.' : '');
 }
 // Vídeos abertos em versões antigas não têm a licença gravada: pergunta ao site uma vez.
 async function buscaLicenca() {
@@ -240,7 +282,7 @@ async function exportados() {
   $('#exps').replaceChildren(...l.map(x => {
     const c = P.clips.find(c => c.id === x.clipId), t = el('textarea', { rows: 4, value: c ? c.post ?? textoPost(c) : x.title + credito() + '\n\n#cortes', ariaLabel: 'Texto da postagem' });
     t.oninput = () => { if (c) { c.post = t.value; mudou(); } };
-    return el('div', { className: 'exp' }, el('b', { textContent: x.file.replace(/\.mp4$/, '') }), el('small', { textContent: new Date(x.when).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }), avisoDireitos(), t,
+    return el('div', { className: 'exp' }, el('b', { textContent: x.file.replace(/\.mp4$/, '') }), el('small', { textContent: new Date(x.when).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }), avisoDireitos(c), t,
       el('div', { className: 'redes' }, ...REDES.map(([nome, url]) => { const b = el('button', { textContent: nome, className: c?.enviado?.[x.id]?.[nome] ? 'ja' : '', onclick: () => mandar(x, c, nome, url, t.value, b) }); return b; })),
       el('div', { className: 'lin' }, el('button', { textContent: 'Copiar texto', onclick: async () => { try { await navigator.clipboard.writeText(t.value); toast('Texto copiado.'); } catch { t.select(); toast('Aperte Ctrl+C para copiar.'); } } }),
         el('button', { textContent: 'Ver na pasta', onclick: () => api('POST', `projects/${P.id}/reveal`, { exp: x.id }).catch(e => toast(e.message)) })));
@@ -249,7 +291,7 @@ async function exportados() {
 const mostraPasta = p => { pasta = p; $('#dirTx').textContent = p.exportDir; $('#bTroca').hidden = !p.podeEscolher; };
 async function trocar() { $('#bTroca').disabled = true; try { const p = await api('POST', 'pasta'); mostraPasta(p); if (!p.cancelou) toast('Os próximos cortes vão para essa pasta.'); return !p.cancelou; } catch (e) { toast(e.message); return false; } finally { $('#bTroca').disabled = false; } }
 const temPasta = async () => pasta.escolhida || !pasta.podeEscolher || trocar(); // pergunta só na primeira exportação
-const pronto = cs => { const f = cs.find(c => c.cap.on && c.capLang && !c.tr?.[c.capLang] && falaDe(c).length); if (f) toast(`Falta traduzir a legenda de "${f.title}". Espere terminar ou escolha "Igual à fala".`); return !f; };
+const pronto = cs => { const s = cs.find(c => usaOutro(c) && !apoioDe(c)); if (s) { toast(`Escolha o segundo vídeo da tela dividida em "${s.title}", na aba Quadro.`); return false; } const f = cs.find(c => c.cap.on && c.capLang && !c.tr?.[c.capLang] && falaDe(c).length); if (f) toast(`Falta traduzir a legenda de "${f.title}". Espere terminar ou escolha "Igual à fala".`); return !f; };
 const exportar = async c => { const r = Render.ranges(c, P.words), [W, H] = Render.FMT[c.format]; await api('POST', `projects/${P.id}/export`, { clipId: c.id, title: c.title, ranges: r, W, H, mode: c.mode, split: c.split, x: c.x, y: c.y, zoom: c.zoom, volume: c.volume, ass: Render.ass(c, palavras(c), r) }); };
 $('#bExp').onclick = async () => { try { if (!pronto([C]) || !await temPasta()) return; await exportar(C); aba('r', 'exp'); poll(); } catch (e) { toast(e.message); } };
 $('#bAll').onclick = async () => { try { if (!pronto(P.clips) || !await temPasta()) return; for (const c of P.clips) await exportar(c); aba('r', 'exp'); poll(); } catch (e) { toast(e.message); } };
@@ -273,7 +315,7 @@ addEventListener('keyup', e => { if (e.key === ' ' && P && e.target.tagName === 
 /* ---------- arrastar o enquadramento ---------- */
 cv.onpointerdown = e => { if (!C) return; cv.setPointerCapture(e.pointerId); lembrar(); const b = cv.getBoundingClientRect(), k = cv.width / b.width; let w = cv.width, h = cv.height;
   escolhePainel(e); if (C.mode === 'split') [, , w, h] = Render.partes(w, h)[painel];
-  const q = quadroDe(), o = { x: q.x, y: q.y, a: e.clientX, b: e.clientY }, p = Render.place(q, vid.videoWidth, vid.videoHeight, w, h, C.mode === 'crop' || C.mode === 'split'), sx = w - p.w, sy = h - p.h;
+  const q = quadroDe(), o = { x: q.x, y: q.y, a: e.clientX, b: e.clientY }, f = usaOutro(C) && painel === (C.split.onde || 'b') && vid2.videoWidth ? vid2 : vid, p = Render.place(q, f.videoWidth, f.videoHeight, w, h, C.mode === 'crop' || C.mode === 'split'), sx = w - p.w, sy = h - p.h;
   cv.onpointermove = e => { if (Math.abs(sx) > 1) q.x = clamp(o.x + (e.clientX - o.a) * k / sx, 0, 1); if (Math.abs(sy) > 1) q.y = clamp(o.y + (e.clientY - o.b) * k / sy, 0, 1); controles(); mudou(); }; };
 // Descobre em qual parte da tela dividida o mouse está.
 function escolhePainel(e) { if (C.mode !== 'split') return; const b = cv.getBoundingClientRect(), v = (cv.width > cv.height ? (e.clientX - b.left) / b.width : (e.clientY - b.top) / b.height) < .5 ? 'a' : 'b'; if (v !== painel) { painel = v; controles(); sujo = true; } }
@@ -313,8 +355,8 @@ function quadro() {
     if (i < 0) { vid.pause(); } else if (t < R[i][0] - .06 && !vid.seeking) vid.currentTime = R[i][0];
     if (t > view[1] || t < view[0]) { const n = view[1] - view[0], s = clamp(t - n * .1, 0, P.duration - n); view = [s, s + n]; }
   }
-  if (!sujo) return; sujo = false;
-  if (C) { const [W, H] = Render.FMT[C.format]; cx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); Render.frame(cx, vid.readyState > 1 ? vid : null, vid.videoWidth, vid.videoHeight, C, W, H); if (C.mode === 'split' && vid.paused && !$('[data-p=quad]').hidden) { const [X, Y, w, h] = Render.partes(W, H)[painel]; cx.strokeStyle = '#ffc933'; cx.lineWidth = 8; cx.strokeRect(X + 6, Y + 6, w - 12, h - 12); } if (t >= C.start - .05 && t <= C.end + .05) Render.overlay(cx, C, G, Render.toOut(t, R), W, H); $('#tm').textContent = `${hms(Render.toOut(t, R), 1)} / ${hms(Render.total(R), 1)}`; }
+  acompanha(); if (!sujo) return; sujo = false;
+  if (C) { const [W, H] = Render.FMT[C.format]; cx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); Render.frame(cx, vid.readyState > 1 ? vid : null, vid.videoWidth, vid.videoHeight, C, W, H, apoioDe(C) ? vid2 : null); if (C.mode === 'split' && vid.paused && !$('[data-p=quad]').hidden) { const [X, Y, w, h] = Render.partes(W, H)[painel]; cx.strokeStyle = '#ffc933'; cx.lineWidth = 8; cx.strokeRect(X + 6, Y + 6, w - 12, h - 12); } if (t >= C.start - .05 && t <= C.end + .05) Render.overlay(cx, C, G, Render.toOut(t, R), W, H); $('#tm').textContent = `${hms(Render.toOut(t, R), 1)} / ${hms(Render.total(R), 1)}`; }
   else { cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#000'; cx.fillRect(0, 0, cv.width, cv.height); $('#tm').textContent = ''; }
   for (const [s, w] of spans) s.classList.toggle('at', t >= w.s && t < w.e); linha();
 }

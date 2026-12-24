@@ -9,6 +9,10 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 0 }) {
   const PROJ = path.join(dataDir, 'projetos'), TOOLS = path.join(dataDir, 'ferramentas'), MODELS = path.join(dataDir, 'modelos');
   fs.mkdirSync(PROJ, { recursive: true });
+  // Vídeos para a segunda parte da tela dividida: ficam numa lista que serve para todos os projetos.
+  const APOIO = path.join(dataDir, 'apoio'); fs.mkdirSync(APOIO, { recursive: true });
+  const adir = id => { if (!/^[a-f0-9]{12}$/.test(id)) throw new Error('vídeo inválido'); return path.join(APOIO, id); };
+  const apoio = id => { try { return { ...JSON.parse(fs.readFileSync(path.join(adir(id), 'info.json'), 'utf8')), file: path.join(adir(id), 'video.mp4') }; } catch { return null; } };
   // Pasta de exportação escolhida pelo usuário: fica gravada em config.json.
   const CFG = path.join(dataDir, 'config.json');
   let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch {}
@@ -66,6 +70,20 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
     spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).on('error', () => {}).unref();
   }
 
+  async function guardarApoio(j, { url, nome, arquivo }) {
+    const id = j.apoioId, dir = adir(id); let ok = false;
+    try {
+      let src = arquivo, title = nome?.replace(/\.[^.]+$/, ''), uploader, licenca = null;
+      if (url) ({ file: src, title, uploader, licenca } = await M.baixar(url, dir, TOOLS, '-', j)); // '-': sem legenda
+      j.title = title; j.progress = null;
+      const i = await M.normalizar(src, path.join(dir, 'video.mp4'), j);
+      for (const f of fs.readdirSync(dir)) if (/^(original|legenda)\./.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+      fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify({ id, title: title || 'Vídeo sem nome', url: url || null, uploader: uploader || null, licenca, created: Date.now(), duration: i.duration, width: i.width, height: i.height, hasAudio: !!i.acodec }));
+      ok = true;
+    } finally { if (!ok) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
+  }
+  const linkValido = s => { try { const u = new URL(String(s).trim()); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
+
   const corpo = async (req, max = 3e7) => { let n = 0; const a = []; for await (const c of req) { n += c.length; if (n > max) throw new Error('grande demais'); a.push(c); } return Buffer.concat(a).toString('utf8'); };
   function arquivo(req, res, f) {
     let st; try { st = fs.statSync(f); if (!st.isFile()) throw 0; } catch { res.writeHead(404).end(); return; }
@@ -122,6 +140,19 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
         try { await pipeline(req, fs.createWriteStream(f)); } catch (e) { fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); throw e; }
         return send(vis(job('importar', { projectId: pid, title: nome }, j => importar(j, { nome, arquivo: f, lang: idioma(u.searchParams.get('lang')), quality: qual(u.searchParams.get('quality')) }))));
       }
+      case 'GET apoio': return send(fs.readdirSync(APOIO).map(apoio).filter(Boolean).map(({ file, ...x }) => x).sort((x, y) => y.created - x.created));
+      case 'POST apoio': {
+        const b = JSON.parse(await corpo(req)), url = linkValido(b.url); if (!url) return send({ error: 'Cole um link completo, começando com https://' }, 400);
+        const aid = crypto.randomBytes(6).toString('hex'); fs.mkdirSync(adir(aid));
+        return send(vis(job('apoio', { apoioId: aid, title: url.hostname }, j => guardarApoio(j, { url: url.href }))));
+      }
+      case 'PUT apoio': {
+        const nome = path.basename(u.searchParams.get('name') || 'video.mp4'), aid = crypto.randomBytes(6).toString('hex'), d = adir(aid);
+        fs.mkdirSync(d); const f = path.join(d, 'original' + (path.extname(nome).replace(/[^.\w]/g, '') || '.mp4'));
+        try { await pipeline(req, fs.createWriteStream(f)); } catch (e) { fs.rmSync(d, { recursive: true, force: true }); throw e; }
+        return send(vis(job('apoio', { apoioId: aid, title: nome }, j => guardarApoio(j, { nome, arquivo: f }))));
+      }
+      case 'DELETE apoio': fs.rmSync(adir(id), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); return send({});
       case 'GET projects': return send(load(id));
       case 'PUT projects': {
         const b = JSON.parse(await corpo(req)), p = load(id);
@@ -170,7 +201,7 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
             if (j.cancelled) throw new Error('cancelado');
             const base = limpo(b.title); let out = path.join(destino, base + '.mp4');
             for (let n = 2; fs.existsSync(out); n++) out = path.join(destino, `${base} ${n}.mp4`);
-            await M.exportar(p, path.join(pdir(id), 'video.mp4'), b, out, path.join(pdir(id), 'tmp-' + j.id), j);
+            await M.exportar(p, path.join(pdir(id), 'video.mp4'), b, out, path.join(pdir(id), 'tmp-' + j.id), j, b.split?.fonte === 'outro' && b.split.apoio ? apoio(b.split.apoio) : null);
             j.file = path.basename(out); j.dir = destino;
             const q = load(id); q.exports = [...(q.exports || []), { id: j.id, clipId: b.clipId, title: String(b.title), file: j.file, dir: destino, when: Date.now() }].slice(-200); save(q);
           });
@@ -189,6 +220,7 @@ function start({ dataDir, exportDir: padrao, escolherPasta, atualizacao, port = 
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (P.startsWith('/api/')) return await api(req, res, u);
       if (P.startsWith('/media/')) { const [, , id, f] = P.split('/'); if (!['video.mp4', 'thumb.jpg', 'peaks.json'].includes(f)) return res.writeHead(404).end(); return arquivo(req, res, path.join(pdir(id), f)); }
+      if (P.startsWith('/apoio/')) return arquivo(req, res, path.join(adir(P.split('/')[2]), 'video.mp4'));
       if (P.startsWith('/saida/')) return arquivo(req, res, path.join(exportDir, path.basename(P)));
       const pub = path.join(__dirname, '..', 'public'), f = path.join(pub, P === '/' ? 'index.html' : P);
       if (!f.startsWith(pub + path.sep)) return res.writeHead(403).end();

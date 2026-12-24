@@ -96,10 +96,13 @@ const Render = (() => {
   // Tela dividida: uma parte em cima da outra; no 16:9, uma ao lado da outra.
   const LINHA = 8;
   const partes = (W, H) => W > H ? { a: [0, 0, W / 2, H], b: [W / 2, 0, W / 2, H] } : { a: [0, 0, W, H / 2], b: [0, H / 2, W, H / 2] };
-  function frame(x, vid, vw, vh, c, W, H) {
+  function frame(x, vid, vw, vh, c, W, H, v2) { // v2: segundo vídeo da tela dividida
     x.fillStyle = '#000'; x.fillRect(0, 0, W, H); if (!vid) return;
     if (c.mode === 'split') {
-      for (const [k, [X, Y, w, h]] of Object.entries(partes(W, H))) { const p = place(c.split[k], vw, vh, w, h, true); x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip(); x.drawImage(vid, X + p.x, Y + p.y, p.w, p.h); x.restore(); }
+      for (const [k, [X, Y, w, h]] of Object.entries(partes(W, H))) {
+        const outro = c.split.fonte === 'outro' && k === (c.split.onde || 'b'), v = outro ? v2 : vid;
+        if (!v || (outro && v.readyState < 2)) { x.fillStyle = '#17242a'; x.fillRect(X, Y, w, h); x.fillStyle = '#9db2b9'; x.font = '44px Archivo'; x.textAlign = 'center'; x.fillText(v ? 'Carregando…' : 'Escolha o outro vídeo', X + w / 2, Y + h / 2 + 90); continue; }
+        const p = outro ? place(c.split[k], v.videoWidth, v.videoHeight, w, h, true) : place(c.split[k], vw, vh, w, h, true); x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip(); x.drawImage(v, X + p.x, Y + p.y, p.w, p.h); x.restore(); }
       if (c.split.line) { x.fillStyle = '#fff'; W > H ? x.fillRect(W / 2 - LINHA / 2, 0, LINHA, H) : x.fillRect(0, H / 2 - LINHA / 2, W, LINHA); }
       return;
     }
